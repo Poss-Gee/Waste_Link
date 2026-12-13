@@ -6,45 +6,91 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function userExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
     function getUserRole() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+      return userExists() ? userDoc().get('role', 'household') : 'household';
+    }
+
+    function isNotSuspended() {
+      return !userExists() || userDoc().get('suspended', false) != true;
     }
 
     function isAdmin() {
-      return isSignedIn() && getUserRole() == 'admin';
+      return isSignedIn() && (request.auth.token.role == 'admin' || getUserRole() == 'admin');
+    }
+
+    function isVerifiedCollector() {
+      return isSignedIn()
+        && getUserRole() == 'collector'
+        && userExists()
+        && userDoc().get('isVerified', false) == true
+        && isNotSuspended();
     }
 
     // Users collection (households, collectors, admins)
     match /users/{userId} {
       allow read: if isSignedIn();
-      allow create: if isSignedIn() && request.auth.uid == userId;
-      allow update: if isSignedIn() && (
-        request.auth.uid == userId || isAdmin()
+
+      // Self-registration cannot assign 'admin' role or pre-verify a collector
+      allow create: if isSignedIn()
+        && request.auth.uid == userId
+        && request.resource.data.role in ['household', 'collector']
+        && request.resource.data.get('isVerified', false) != true
+        && request.resource.data.get('suspended', false) != true;
+
+      // Owners can update profile fields, but cannot escalate role, verification, suspension, or earnings
+      allow update: if isAdmin() || (
+        isSignedIn()
+        && request.auth.uid == userId
+        && !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['role', 'isVerified', 'verificationStatus', 'suspended', 'earnings'])
       );
+
       allow delete: if isAdmin();
     }
 
     // Collection requests & price negotiations
     match /requests/{requestId} {
       allow read: if isSignedIn();
-      allow create: if isSignedIn();
-      allow update: if isSignedIn() && (
-        resource.data.householdId == request.auth.uid ||
-        resource.data.collectorId == request.auth.uid ||
-        resource.data.status == 'requested' ||
-        isAdmin()
+
+      allow create: if isSignedIn()
+        && isNotSuspended()
+        && request.resource.data.householdId == request.auth.uid
+        && request.resource.data.status == 'requested';
+
+      // Only the owning household, assigned collector, verified collector (for open requests), or admin can update.
+      // Clients cannot directly mark a request as 'paid' or forge paymentReference/receiptNumber.
+      allow update: if isAdmin() || (
+        isSignedIn()
+        && isNotSuspended()
+        && (
+          resource.data.householdId == request.auth.uid ||
+          resource.data.collectorId == request.auth.uid ||
+          (resource.data.status == 'requested' && isVerifiedCollector())
+        )
+        && request.resource.data.status != 'paid'
+        && !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['paymentReference', 'receiptNumber', 'paidAt'])
       );
+
       allow delete: if isAdmin();
     }
 
-    // Complaints & disputes
+    // Complaints & disputes (uses complainantId matching src/types/index.ts)
     match /complaints/{complaintId} {
       allow read: if isSignedIn() && (
-        resource.data.submittedById == request.auth.uid || isAdmin()
+        resource.data.complainantId == request.auth.uid || isAdmin()
       );
-      allow create: if isSignedIn();
-      allow update: if isAdmin();
-      allow delete: if isAdmin();
+      allow create: if isSignedIn()
+        && request.resource.data.complainantId == request.auth.uid;
+      allow update, delete: if isAdmin();
     }
 
     // Notifications
@@ -58,11 +104,11 @@ service cloud.firestore {
       allow create: if isSignedIn();
     }
 
-    // Audit activity logs
+    // Audit activity logs (immutable from client)
     match /activityLogs/{logId} {
       allow read: if isAdmin();
       allow create: if isSignedIn();
+      allow update, delete: if false;
     }
   }
 }
-

@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { useWasteApp } from "@/context/WasteAppContext";
+import { firebaseSignOutUser } from "@/lib/firebaseService";
 import {
   Bell,
   Menu,
@@ -35,6 +36,8 @@ export default function Navbar({ currentTab, onTabChange }: NavbarProps) {
     markNotificationRead,
     markAllNotificationsRead,
     requests,
+    collectors,
+    complaints,
   } = useWasteApp();
 
   const [showNotifications, setShowNotifications] = useState(false);
@@ -70,15 +73,18 @@ export default function Navbar({ currentTab, onTabChange }: NavbarProps) {
     { id: "verification", label: "Verification" },
   ];
 
+  const pendingVerifications = collectors.filter((c) => c.verificationStatus === "pending").length;
+  const openDisputes = complaints.filter((c) => c.status !== "resolved").length;
+
   const getAdminNav = (): NavItem[] => [
     { id: "overview", label: "Overview" },
-    { id: "verifications", label: "Verification Queue" },
+    { id: "verifications", label: "Verification Queue", badge: pendingVerifications > 0 ? pendingVerifications : undefined },
     { id: "collections", label: "Collections" },
     { id: "collectors", label: "Operators" },
     { id: "households", label: "Households" },
     { id: "payments", label: "Payments" },
-    { id: "disputes", label: "Disputes" },
-    { id: "analytics", label: "Reports" },
+    { id: "disputes", label: "Disputes", badge: openDisputes > 0 ? openDisputes : undefined },
+    { id: "analytics", label: "Pricing & Logs" },
   ];
 
   const navItems =
@@ -347,7 +353,9 @@ export default function Navbar({ currentTab, onTabChange }: NavbarProps) {
 
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={async () => {
+                        await firebaseSignOutUser();
+                        await fetch("/api/v1/auth/session", { method: "DELETE" }).catch(() => {});
                         onTabChange("auth");
                         setShowProfileMenu(false);
                       }}

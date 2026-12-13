@@ -23,26 +23,11 @@ interface RequestCollectionFormProps {
   onCancel: () => void;
 }
 
-const SAMPLE_WASTE_PHOTOS = [
-  {
-    name: "General Mixed Bags",
-    url: "https://images.unsplash.com/photo-1532996122724-e3c354a0b15b?auto=format&fit=crop&w=400&q=80",
-  },
-  {
-    name: "Clean Plastics & Bottles",
-    url: "https://images.unsplash.com/photo-1530587191325-3db32d826c18?auto=format&fit=crop&w=400&q=80",
-  },
-  {
-    name: "Garden Branches & Debris",
-    url: "https://images.unsplash.com/photo-1528323273322-d81458248d40?auto=format&fit=crop&w=400&q=80",
-  },
-];
-
 export default function RequestCollectionForm({
   onSuccess,
   onCancel,
 }: RequestCollectionFormProps) {
-  const { currentUser, createCollectionRequest, showToast } = useWasteApp();
+  const { currentUser, createCollectionRequest, showToast, pricingConfig } = useWasteApp();
   const household = currentUser as HouseholdUser;
 
   // Form State
@@ -60,9 +45,9 @@ export default function RequestCollectionForm({
   const [specialInstructions, setSpecialInstructions] = useState(
     "Please call when arriving at gate so we can unlock."
   );
-  const [photoUrl, setPhotoUrl] = useState<string>(SAMPLE_WASTE_PHOTOS[0].url);
+  const [photoUrl, setPhotoUrl] = useState<string>("");
   const [uploadedPhotoName, setUploadedPhotoName] = useState<string | null>(null);
-  const [estimatedPrice, setEstimatedPrice] = useState<number>(45);
+  const [estimatedPrice, setEstimatedPrice] = useState<number>(pricingConfig.bags3_5);
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -89,17 +74,17 @@ export default function RequestCollectionForm({
     description?: string;
   }>({});
 
-  // Update suggested price whenever quantity or category changes
+  // Update suggested price using Admin-managed pricing rules
   const updatePriceEstimate = (q: WasteQuantity, c: WasteCategory) => {
-    let base = 35;
-    if (q === "1 - 2 Standard Bags") base = 30;
-    else if (q === "3 - 5 Standard Bags") base = 45;
-    else if (q === "Half Tricycle Cart (3-5 Bins)") base = 65;
-    else if (q === "Full Tricycle Cart Load (Heavy)") base = 95;
+    let base = pricingConfig.bags3_5;
+    if (q === "1 - 2 Standard Bags") base = pricingConfig.bags1_2;
+    else if (q === "3 - 5 Standard Bags") base = pricingConfig.bags3_5;
+    else if (q === "Half Tricycle Cart (3-5 Bins)") base = pricingConfig.halfCart;
+    else if (q === "Full Tricycle Cart Load (Heavy)") base = pricingConfig.fullCart;
 
-    if (c === "Bulky / Garden / E-Waste") base += 20;
-    if (c === "Commercial Small-Shop Waste") base += 15;
-    if (c === "Plastic & Recyclable Materials") base -= 5; // Eco incentive
+    if (c === "Bulky / Garden / E-Waste") base += pricingConfig.bulkyAddon;
+    if (c === "Commercial Small-Shop Waste") base += pricingConfig.commercialAddon;
+    if (c === "Plastic & Recyclable Materials") base = Math.max(10, base - pricingConfig.plasticDiscount);
     setEstimatedPrice(base);
   };
 
@@ -395,53 +380,66 @@ export default function RequestCollectionForm({
           </div>
         </div>
 
-        {/* Step 3: Rubbish Photo Preview */}
+        {/* Step 3: Rubbish Photo Upload */}
         <div className="bg-white rounded-2xl p-6 border border-gray-200 shadow-xs space-y-4">
           <div className="flex items-center justify-between border-b border-gray-100 pb-3">
             <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
               <span className="w-5 h-5 rounded-full bg-[#123B66] text-white text-[11px] flex items-center justify-center font-bold">3</span>
               Waste Photograph (Helps Collectors Quote Fairly)
             </h3>
-            <span className="text-[11px] text-gray-500">Optional but recommended</span>
+            <span className="text-[11px] text-gray-500">Optional</span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {SAMPLE_WASTE_PHOTOS.map((sample) => (
-              <div
-                key={sample.name}
-                onClick={() => setPhotoUrl(sample.url)}
-                className={`relative rounded-xl overflow-hidden border-2 cursor-pointer transition-all aspect-video group ${
-                  photoUrl === sample.url
-                    ? "border-blue-600 ring-2 ring-blue-400"
-                    : "border-gray-200 hover:border-blue-300"
-                }`}
-              >
-                <img src={sample.url} alt={sample.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent flex items-end p-2">
-                  <span className="text-[10px] text-white font-medium">{sample.name}</span>
-                </div>
-                {photoUrl === sample.url && (
-                  <div className="absolute top-1.5 right-1.5 bg-blue-600 text-white rounded-full p-0.5">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                  </div>
-                )}
+          {photoUrl ? (
+            <div className="flex flex-col sm:flex-row items-start gap-4">
+              <div className="rounded-xl overflow-hidden border-2 border-[#2563EB] aspect-video w-full sm:max-w-xs relative">
+                <img src={photoUrl} alt="Uploaded waste preview" className="w-full h-full object-cover" />
+                <span className="absolute top-2 left-2 bg-[#123B66] text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
+                  Attached Photo
+                </span>
               </div>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex items-center gap-2 text-xs text-gray-500">
-              <Camera className="w-4 h-4 text-gray-400" />
-              <span>
-                {uploadedPhotoName
-                  ? `Uploaded: ${uploadedPhotoName}`
-                  : "Select a sample waste load or upload your own photo."}
-              </span>
+              <div className="space-y-2 text-xs">
+                <p className="font-semibold text-[#172B43]">
+                  {uploadedPhotoName || "Waste photo ready"}
+                </p>
+                <div className="flex items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-50 text-[#123B66] border border-blue-200 hover:bg-blue-100 text-xs font-bold cursor-pointer transition-colors">
+                    <Upload className="w-3.5 h-3.5 text-[#2563EB]" />
+                    <span>Replace Photo</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      onChange={handlePhotoUpload}
+                      className="hidden"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPhotoUrl("");
+                      setUploadedPhotoName(null);
+                    }}
+                    className="px-3 py-2 rounded-xl border border-gray-200 text-gray-600 hover:text-rose-600 text-xs font-semibold"
+                  >
+                    Remove
+                  </button>
+                </div>
+              </div>
             </div>
-
-            <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-50 text-[#123B66] border border-blue-200 hover:bg-blue-100 text-xs font-bold cursor-pointer transition-colors">
-              <Upload className="w-3.5 h-3.5 text-[#2563EB]" />
-              <span>Upload / Take Photo</span>
+          ) : (
+            <label className="flex flex-col items-center justify-center gap-2 p-6 rounded-2xl border-2 border-dashed border-[#CBD5E1] bg-[#F5F8FC] hover:border-[#2563EB] hover:bg-[#DBEAFE]/30 cursor-pointer transition-colors text-center">
+              <div className="w-11 h-11 rounded-2xl bg-white border border-[#E2E8F0] flex items-center justify-center text-[#2563EB] shadow-xs">
+                <Camera className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="text-xs font-bold text-[#172B43]">
+                  Tap to Take a Photo or Upload from Device
+                </p>
+                <p className="text-[11px] text-[#64748B] mt-0.5">
+                  JPG, PNG or WEBP up to 5 MB &bull; Uploaded securely to Cloudinary
+                </p>
+              </div>
               <input
                 type="file"
                 accept="image/*"
@@ -450,15 +448,6 @@ export default function RequestCollectionForm({
                 className="hidden"
               />
             </label>
-          </div>
-
-          {uploadedPhotoName && (
-            <div className="rounded-xl overflow-hidden border-2 border-[#2563EB] aspect-video max-w-xs relative">
-              <img src={photoUrl} alt="Uploaded waste preview" className="w-full h-full object-cover" />
-              <span className="absolute top-2 left-2 bg-[#123B66] text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
-                Custom Photo
-              </span>
-            </div>
           )}
         </div>
 

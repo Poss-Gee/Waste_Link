@@ -11,6 +11,7 @@ import ToastContainer from "@/components/common/ToastContainer";
 import CedisIcon from "@/components/common/CedisIcon";
 import DemoDeveloperToolbar from "@/components/common/DemoDeveloperToolbar";
 import ServiceWorkerRegister from "@/components/common/ServiceWorkerRegister";
+import OneSignalProvider from "@/components/common/OneSignalProvider";
 
 // Household Views
 import HouseholdDashboard from "@/components/household/HouseholdDashboard";
@@ -41,28 +42,38 @@ import {
 } from "lucide-react";
 
 function WasteLinkMainApp() {
-  const { currentRole, switchRole, requests, currentUser, toasts, dismissToast } = useWasteApp();
+  const {
+    currentRole,
+    switchRole,
+    requests,
+    currentUser,
+    toasts,
+    dismissToast,
+    firebaseEnabled,
+    isAuthenticated,
+    isAuthLoading,
+  } = useWasteApp();
 
   const [activeTab, setActiveTab] = useState<string>("dashboard");
   const [selectedRequestId, setSelectedRequestId] = useState<string | undefined>();
   const [isLandingMode, setIsLandingMode] = useState<boolean>(false);
   const [isAuthMode, setIsAuthMode] = useState<boolean>(false);
-  const [showSplash, setShowSplash] = useState<boolean>(false);
+  const [showSplash, setShowSplash] = useState<boolean>(true);
   const [forceNegotiationView, setForceNegotiationView] = useState<boolean>(false);
   const [showDemoToolbar, setShowDemoToolbar] = useState<boolean>(false);
 
-  // Show wheelie-bin launch animation on first visit in this session
+  // Show wheelie-bin launch animation immediately on first paint; skip only if already seen this session
   useEffect(() => {
     try {
       if (typeof window !== "undefined" && window.location.search.includes("demo=1")) {
         setShowDemoToolbar(true);
       }
       const seen = sessionStorage.getItem("wastelink_splash_seen");
-      if (!seen) {
-        setShowSplash(true);
+      if (seen === "1") {
+        setShowSplash(false);
       }
     } catch {
-      setShowSplash(true);
+      // Keep splash visible if sessionStorage is unavailable
     }
   }, []);
 
@@ -114,6 +125,7 @@ function WasteLinkMainApp() {
   return (
     <div className="flex-1 flex flex-col min-h-screen bg-[#F5F8FC]">
       <ServiceWorkerRegister />
+      <OneSignalProvider />
       {showSplash && <WheelieBinSplash onComplete={handleSplashComplete} />}
 
       {/* Top Navigation */}
@@ -131,14 +143,19 @@ function WasteLinkMainApp() {
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 pb-24 lg:pb-12">
 
-        {isAuthMode ? (
+        {firebaseEnabled && isAuthLoading ? (
+          <div className="bg-white rounded-2xl p-12 text-center border border-[#E2E8F0] shadow-xs space-y-3">
+            <div className="w-8 h-8 border-4 border-[#DBEAFE] border-t-[#123B66] rounded-full animate-spin mx-auto" />
+            <p className="text-xs font-semibold text-[#64748B]">Connecting to WasteLink Cloud Firestore...</p>
+          </div>
+        ) : (firebaseEnabled && !isAuthenticated) || isAuthMode ? (
           <AuthView
             onSuccess={(role) => {
               setIsAuthMode(false);
               setIsLandingMode(false);
               setActiveTab(role === "admin" ? "overview" : "dashboard");
             }}
-            onCancel={() => setIsAuthMode(false)}
+            onCancel={firebaseEnabled && !isAuthenticated ? undefined : () => setIsAuthMode(false)}
           />
         ) : isLandingMode ? (
           <LandingPageView

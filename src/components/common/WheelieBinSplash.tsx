@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ArrowRight } from "lucide-react";
 
 interface WheelieBinSplashProps {
@@ -9,25 +9,27 @@ interface WheelieBinSplashProps {
 
 export default function WheelieBinSplash({ onComplete }: WheelieBinSplashProps) {
   const [fadingOut, setFadingOut] = useState(false);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
 
   useEffect(() => {
     const fadeTimer = setTimeout(() => {
       setFadingOut(true);
-    }, 2700);
+    }, 2600);
 
     const doneTimer = setTimeout(() => {
-      onComplete();
-    }, 3150);
+      onCompleteRef.current();
+    }, 3050);
 
     return () => {
       clearTimeout(fadeTimer);
       clearTimeout(doneTimer);
     };
-  }, [onComplete]);
+  }, []);
 
   const handleSkip = () => {
     setFadingOut(true);
-    setTimeout(onComplete, 250);
+    setTimeout(() => onCompleteRef.current(), 200);
   };
 
   return (

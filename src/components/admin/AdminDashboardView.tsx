@@ -36,9 +36,16 @@ export default function AdminDashboardView({ initialTab = "overview" }: AdminDas
     activityLogs,
     verifyCollector,
     resolveComplaint,
+    pricingConfig,
+    updatePricingConfig,
   } = useWasteApp();
 
   const [activeSubTab, setActiveSubTab] = useState<string>(initialTab);
+  const [draftPricing, setDraftPricing] = useState(pricingConfig);
+
+  useEffect(() => {
+    setDraftPricing(pricingConfig);
+  }, [pricingConfig]);
 
   useEffect(() => {
     setActiveSubTab(initialTab);
@@ -84,40 +91,6 @@ export default function AdminDashboardView({ initialTab = "overview" }: AdminDas
 
   return (
     <div className="space-y-6">
-      
-      {/* Admin Sub Navigation Bar */}
-      <div className="bg-white rounded-2xl p-2 border border-gray-200 shadow-xs flex flex-wrap gap-1.5">
-        {[
-          { id: "overview", label: "Executive Overview", badge: undefined },
-          { id: "verifications", label: "Verification Queue", badge: pendingVerifications > 0 ? pendingVerifications : undefined },
-          { id: "collections", label: "All Collections", badge: undefined },
-          { id: "collectors", label: "Tricycles Fleet", badge: undefined },
-          { id: "households", label: "Households", badge: undefined },
-          { id: "payments", label: "Payments & MoMo", badge: undefined },
-          { id: "disputes", label: "Disputes & Support", badge: openComplaintsCount > 0 ? openComplaintsCount : undefined },
-          { id: "analytics", label: "Audit Logs", badge: undefined },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveSubTab(tab.id)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 ${
-              activeSubTab === tab.id
-                ? "bg-[#123B66] text-white shadow-xs font-bold"
-                : "text-gray-600 hover:bg-gray-100"
-            }`}
-          >
-            <span>{tab.label}</span>
-            {tab.badge !== undefined && (
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                activeSubTab === tab.id ? "bg-amber-400 text-black" : "bg-rose-600 text-white"
-              }`}>
-                {tab.badge}
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
-
       {/* 1. EXECUTIVE OVERVIEW TAB */}
       {activeSubTab === "overview" && (
         <div className="space-y-6 animate-in fade-in">
@@ -674,27 +647,129 @@ export default function AdminDashboardView({ initialTab = "overview" }: AdminDas
         </div>
       )}
 
-      {/* 7. AUDIT LOGS TAB */}
+      {/* 7. PRICING & AUDIT LOGS TAB */}
       {activeSubTab === "analytics" && (
-        <div className="bg-white rounded-2xl p-6 border border-gray-200 shadow-xs space-y-4 animate-in fade-in">
-          <h3 className="font-bold text-base text-gray-900">Complete Platform Audit Logs</h3>
-          <div className="divide-y divide-gray-100">
-            {activityLogs.map((log) => (
-              <div key={log.id} className="py-2.5 flex items-start justify-between text-xs gap-3">
-                <div>
-                  <span className="font-mono text-[10px] font-bold text-blue-800 bg-blue-50 px-2 py-0.5 rounded">
-                    {log.action}
-                  </span>
-                  <p className="text-gray-800 mt-1">{log.details}</p>
-                  <span className="text-[10px] text-gray-400">
-                    By: {log.actor} ({log.actorRole})
+        <div className="space-y-6 animate-in fade-in">
+          {/* Admin Trash Pricing & Rate Rules */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              updatePricingConfig(draftPricing);
+            }}
+            className="bg-white rounded-2xl p-6 border border-gray-200 shadow-xs space-y-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 pb-3">
+              <div>
+                <h3 className="font-bold text-base text-gray-900">
+                  Trash Collection Baseline Pricing (GH₵)
+                </h3>
+                <p className="text-xs text-gray-500">
+                  Control suggested starting quotes shown to households when requesting a pickup.
+                </p>
+              </div>
+              <button
+                type="submit"
+                className="px-4 py-2 bg-[#123B66] text-white rounded-xl text-xs font-bold hover:bg-[#2563EB] transition-colors shadow-xs"
+              >
+                Save Pricing Rules
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+              <div>
+                <label className="block font-semibold text-gray-700 mb-1">1 - 2 Standard Bags (GH₵)</label>
+                <input
+                  type="number"
+                  min={5}
+                  value={draftPricing.bags1_2}
+                  onChange={(e) => setDraftPricing({ ...draftPricing, bags1_2: Number(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl border border-gray-300 font-bold text-[#123B66]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-gray-700 mb-1">3 - 5 Standard Bags (GH₵)</label>
+                <input
+                  type="number"
+                  min={5}
+                  value={draftPricing.bags3_5}
+                  onChange={(e) => setDraftPricing({ ...draftPricing, bags3_5: Number(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl border border-gray-300 font-bold text-[#123B66]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-gray-700 mb-1">Half Tricycle Cart (GH₵)</label>
+                <input
+                  type="number"
+                  min={5}
+                  value={draftPricing.halfCart}
+                  onChange={(e) => setDraftPricing({ ...draftPricing, halfCart: Number(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl border border-gray-300 font-bold text-[#123B66]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-gray-700 mb-1">Full Tricycle Cart (GH₵)</label>
+                <input
+                  type="number"
+                  min={5}
+                  value={draftPricing.fullCart}
+                  onChange={(e) => setDraftPricing({ ...draftPricing, fullCart: Number(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl border border-gray-300 font-bold text-[#123B66]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-gray-700 mb-1">Bulky / E-Waste Add-on (GH₵)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={draftPricing.bulkyAddon}
+                  onChange={(e) => setDraftPricing({ ...draftPricing, bulkyAddon: Number(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl border border-gray-300 font-bold text-[#123B66]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-gray-700 mb-1">Commercial Shop Add-on (GH₵)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={draftPricing.commercialAddon}
+                  onChange={(e) => setDraftPricing({ ...draftPricing, commercialAddon: Number(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl border border-gray-300 font-bold text-[#123B66]"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-gray-700 mb-1">Recyclables Discount (GH₵)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={draftPricing.plasticDiscount}
+                  onChange={(e) => setDraftPricing({ ...draftPricing, plasticDiscount: Number(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl border border-gray-300 font-bold text-[#123B66]"
+                />
+              </div>
+            </div>
+          </form>
+
+          {/* Complete Audit Logs */}
+          <div className="bg-white rounded-2xl p-6 border border-gray-200 shadow-xs space-y-4">
+            <h3 className="font-bold text-base text-gray-900">Complete Platform Audit Logs</h3>
+            <div className="divide-y divide-gray-100">
+              {activityLogs.map((log) => (
+                <div key={log.id} className="py-2.5 flex items-start justify-between text-xs gap-3">
+                  <div>
+                    <span className="font-mono text-[10px] font-bold text-blue-800 bg-blue-50 px-2 py-0.5 rounded">
+                      {log.action}
+                    </span>
+                    <p className="text-gray-800 mt-1">{log.details}</p>
+                    <span className="text-[10px] text-gray-400">
+                      By: {log.actor} ({log.actorRole})
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-gray-400 whitespace-nowrap">
+                    {new Date(log.timestamp).toLocaleString("en-GB")}
                   </span>
                 </div>
-                <span className="text-[10px] text-gray-400 whitespace-nowrap">
-                  {new Date(log.timestamp).toLocaleString("en-GB")}
-                </span>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         </div>
       )}

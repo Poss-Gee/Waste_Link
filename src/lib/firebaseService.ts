@@ -67,7 +67,11 @@ export function subscribeToCollection<T>(
 
 export async function saveUserToFirestore(user: User): Promise<void> {
   if (!db || !isFirebaseConfigured) return;
-  await setDoc(doc(db, COLLECTIONS.USERS, user.id), user, { merge: true });
+  try {
+    await setDoc(doc(db, COLLECTIONS.USERS, user.id), user, { merge: true });
+  } catch (err) {
+    console.warn("Firestore saveUser error:", err);
+  }
 }
 
 export async function updateUserInFirestore(
@@ -75,12 +79,20 @@ export async function updateUserInFirestore(
   patch: Partial<User | HouseholdUser | CollectorUser | AdminUser>
 ): Promise<void> {
   if (!db || !isFirebaseConfigured) return;
-  await updateDoc(doc(db, COLLECTIONS.USERS, userId), patch as Record<string, unknown>);
+  try {
+    await updateDoc(doc(db, COLLECTIONS.USERS, userId), patch as Record<string, unknown>);
+  } catch (err) {
+    console.warn("Firestore updateUser error:", err);
+  }
 }
 
 export async function saveRequestToFirestore(req: CollectionRequest): Promise<void> {
   if (!db || !isFirebaseConfigured) return;
-  await setDoc(doc(db, COLLECTIONS.REQUESTS, req.id), req, { merge: true });
+  try {
+    await setDoc(doc(db, COLLECTIONS.REQUESTS, req.id), req, { merge: true });
+  } catch (err) {
+    console.warn("Firestore saveRequest error:", err);
+  }
 }
 
 export async function updateRequestInFirestore(
@@ -88,12 +100,20 @@ export async function updateRequestInFirestore(
   patch: Partial<CollectionRequest>
 ): Promise<void> {
   if (!db || !isFirebaseConfigured) return;
-  await updateDoc(doc(db, COLLECTIONS.REQUESTS, requestId), patch as Record<string, unknown>);
+  try {
+    await updateDoc(doc(db, COLLECTIONS.REQUESTS, requestId), patch as Record<string, unknown>);
+  } catch (err) {
+    console.warn("Firestore updateRequest error:", err);
+  }
 }
 
 export async function saveComplaintToFirestore(complaint: Complaint): Promise<void> {
   if (!db || !isFirebaseConfigured) return;
-  await setDoc(doc(db, COLLECTIONS.COMPLAINTS, complaint.id), complaint, { merge: true });
+  try {
+    await setDoc(doc(db, COLLECTIONS.COMPLAINTS, complaint.id), complaint, { merge: true });
+  } catch (err) {
+    console.warn("Firestore saveComplaint error:", err);
+  }
 }
 
 export async function updateComplaintInFirestore(
@@ -101,22 +121,38 @@ export async function updateComplaintInFirestore(
   patch: Partial<Complaint>
 ): Promise<void> {
   if (!db || !isFirebaseConfigured) return;
-  await updateDoc(doc(db, COLLECTIONS.COMPLAINTS, complaintId), patch as Record<string, unknown>);
+  try {
+    await updateDoc(doc(db, COLLECTIONS.COMPLAINTS, complaintId), patch as Record<string, unknown>);
+  } catch (err) {
+    console.warn("Firestore updateComplaint error:", err);
+  }
 }
 
 export async function saveNotificationToFirestore(notif: NotificationItem): Promise<void> {
   if (!db || !isFirebaseConfigured) return;
-  await setDoc(doc(db, COLLECTIONS.NOTIFICATIONS, notif.id), notif, { merge: true });
+  try {
+    await setDoc(doc(db, COLLECTIONS.NOTIFICATIONS, notif.id), notif, { merge: true });
+  } catch (err) {
+    console.warn("Firestore saveNotification error:", err);
+  }
 }
 
 export async function markNotificationReadInFirestore(notifId: string): Promise<void> {
   if (!db || !isFirebaseConfigured) return;
-  await updateDoc(doc(db, COLLECTIONS.NOTIFICATIONS, notifId), { read: true });
+  try {
+    await updateDoc(doc(db, COLLECTIONS.NOTIFICATIONS, notifId), { read: true });
+  } catch (err) {
+    console.warn("Firestore markNotificationRead error:", err);
+  }
 }
 
 export async function saveActivityLogToFirestore(log: ActivityLog): Promise<void> {
   if (!db || !isFirebaseConfigured) return;
-  await setDoc(doc(db, COLLECTIONS.ACTIVITY_LOGS, log.id), log, { merge: true });
+  try {
+    await setDoc(doc(db, COLLECTIONS.ACTIVITY_LOGS, log.id), log, { merge: true });
+  } catch (err) {
+    console.warn("Firestore saveActivityLog error:", err);
+  }
 }
 
 export async function uploadWastePhoto(file: File, folder = "wastelink-ghana/waste-photos"): Promise<string> {

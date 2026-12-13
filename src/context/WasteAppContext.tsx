@@ -16,7 +16,9 @@ import {
   PriceOffer,
 } from "@/types";
 import { ToastMessage, ToastType } from "@/components/common/ToastContainer";
-import { isFirebaseConfigured } from "@/lib/firebase";
+import { auth, db, isFirebaseConfigured } from "@/lib/firebase";
+import { onAuthStateChanged } from "firebase/auth";
+import { doc, getDoc } from "firebase/firestore";
 import {
   COLLECTIONS,
   subscribeToCollection,
@@ -38,6 +40,26 @@ import {
   INITIAL_NOTIFICATIONS,
   INITIAL_ACTIVITY_LOGS,
 } from "@/lib/mockData";
+
+export interface PricingConfig {
+  bags1_2: number;
+  bags3_5: number;
+  halfCart: number;
+  fullCart: number;
+  bulkyAddon: number;
+  commercialAddon: number;
+  plasticDiscount: number;
+}
+
+export const DEFAULT_PRICING_CONFIG: PricingConfig = {
+  bags1_2: 30,
+  bags3_5: 45,
+  halfCart: 65,
+  fullCart: 95,
+  bulkyAddon: 20,
+  commercialAddon: 15,
+  plasticDiscount: 5,
+};
 
 interface WasteAppContextType {
   currentUser: User;
@@ -91,8 +113,14 @@ interface WasteAppContextType {
   showToast: (message: string, type?: ToastType) => void;
   dismissToast: (id: string) => void;
 
+  // Admin-managed baseline pricing rules (GH₵)
+  pricingConfig: PricingConfig;
+  updatePricingConfig: (next: PricingConfig) => void;
+
   // Firebase Backend Status
   firebaseEnabled: boolean;
+  isAuthenticated: boolean;
+  isAuthLoading: boolean;
   seedFirebaseData: () => Promise<void>;
 }
 
@@ -110,15 +138,29 @@ const STORAGE_KEYS = {
 const WasteAppContext = createContext<WasteAppContextType | undefined>(undefined);
 
 export function WasteAppProvider({ children }: { children: React.ReactNode }) {
-  // Primary State
+  // Primary State (empty live arrays when Firebase is configured, mock data only in local demo mode)
   const [currentUser, setCurrentUser] = useState<User>(INITIAL_HOUSEHOLDS[0]);
-  const [households, setHouseholds] = useState<HouseholdUser[]>(INITIAL_HOUSEHOLDS);
-  const [collectors, setCollectors] = useState<CollectorUser[]>(INITIAL_COLLECTORS);
+  const [households, setHouseholds] = useState<HouseholdUser[]>(
+    isFirebaseConfigured ? [] : INITIAL_HOUSEHOLDS
+  );
+  const [collectors, setCollectors] = useState<CollectorUser[]>(
+    isFirebaseConfigured ? [] : INITIAL_COLLECTORS
+  );
   const [admin, setAdmin] = useState<AdminUser>(INITIAL_ADMIN);
-  const [requests, setRequests] = useState<CollectionRequest[]>(INITIAL_REQUESTS);
-  const [complaints, setComplaints] = useState<Complaint[]>(INITIAL_COMPLAINTS);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
-  const [activityLogs, setActivityLogs] = useState<ActivityLog[]>(INITIAL_ACTIVITY_LOGS);
+  const [requests, setRequests] = useState<CollectionRequest[]>(
+    isFirebaseConfigured ? [] : INITIAL_REQUESTS
+  );
+  const [complaints, setComplaints] = useState<Complaint[]>(
+    isFirebaseConfigured ? [] : INITIAL_COMPLAINTS
+  );
+  const [notifications, setNotifications] = useState<NotificationItem[]>(
+    isFirebaseConfigured ? [] : INITIAL_NOTIFICATIONS
+  );
+  const [activityLogs, setActivityLogs] = useState<ActivityLog[]>(
+    isFirebaseConfigured ? [] : INITIAL_ACTIVITY_LOGS
+  );
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(!isFirebaseConfigured);
+  const [isAuthLoading, setIsAuthLoading] = useState<boolean>(isFirebaseConfigured);
   
   // Offline State
   const [isOfflineSimulated, setIsOfflineSimulated] = useState<boolean>(false);
@@ -126,6 +168,7 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [pricingConfig, setPricingConfig] = useState<PricingConfig>(DEFAULT_PRICING_CONFIG);
 
   const tabIdRef = useRef<string>("tab-" + Math.random().toString(36).slice(2));
   const channelRef = useRef<BroadcastChannel | null>(null);
@@ -143,9 +186,17 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
     }, 4200);
   };
 
-  // Load from LocalStorage on mount
+  // Load from LocalStorage on mount (only in local demo mode; live mode reads from Firestore)
   useEffect(() => {
     try {
+      const savedQueue = localStorage.getItem(STORAGE_KEYS.OFFLINE_QUEUE);
+      if (savedQueue) setOfflineQueue(JSON.parse(savedQueue));
+
+      if (isFirebaseConfigured) {
+        setIsHydrated(true);
+        return;
+      }
+
       const savedUser = localStorage.getItem(STORAGE_KEYS.CURRENT_USER);
       const savedHouseholds = localStorage.getItem(STORAGE_KEYS.HOUSEHOLDS);
       const savedCollectors = localStorage.getItem(STORAGE_KEYS.COLLECTORS);
@@ -153,7 +204,6 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
       const savedComplaints = localStorage.getItem(STORAGE_KEYS.COMPLAINTS);
       const savedNotifs = localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS);
       const savedLogs = localStorage.getItem(STORAGE_KEYS.ACTIVITY_LOGS);
-      const savedQueue = localStorage.getItem(STORAGE_KEYS.OFFLINE_QUEUE);
 
       if (savedUser) {
         const parsedUser = JSON.parse(savedUser);
@@ -185,7 +235,6 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
       if (savedComplaints) setComplaints(JSON.parse(savedComplaints));
       if (savedNotifs) setNotifications(JSON.parse(savedNotifs));
       if (savedLogs) setActivityLogs(JSON.parse(savedLogs));
-      if (savedQueue) setOfflineQueue(JSON.parse(savedQueue));
     } catch (err) {
       console.warn("Could not read from local storage:", err);
     }
@@ -292,82 +341,138 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // Live Cloud Firestore subscriptions when Firebase is configured in .env.local
+  // Live Firebase Auth + Cloud Firestore subscriptions when Firebase is configured in .env.local
   useEffect(() => {
-    if (!isFirebaseConfigured) return;
+    if (!isFirebaseConfigured || !auth || !db) return;
 
-    const unsubUsers = subscribeToCollection<User>(COLLECTIONS.USERS, (items) => {
-      if (items.length === 0) return;
-      isReceivingSyncRef.current = true;
-      const hhs = items.filter((u): u is HouseholdUser => u.role === "household");
-      const cols = items.filter((u): u is CollectorUser => u.role === "collector");
-      const adm = items.find((u): u is AdminUser => u.role === "admin");
-      if (hhs.length > 0) setHouseholds(hhs);
-      if (cols.length > 0) setCollectors(cols);
-      if (adm) setAdmin(adm);
-      queueMicrotask(() => {
-        isReceivingSyncRef.current = false;
-      });
-    });
+    let unsubUsers = () => {};
+    let unsubReqs = () => {};
+    let unsubComplaints = () => {};
+    let unsubNotifs = () => {};
+    let unsubLogs = () => {};
 
-    const unsubReqs = subscribeToCollection<CollectionRequest>(
-      COLLECTIONS.REQUESTS,
-      (items) => {
-        if (items.length === 0) return;
-        isReceivingSyncRef.current = true;
-        setRequests(items);
-        queueMicrotask(() => {
-          isReceivingSyncRef.current = false;
-        });
-      },
-      "createdAt"
-    );
-
-    const unsubComplaints = subscribeToCollection<Complaint>(
-      COLLECTIONS.COMPLAINTS,
-      (items) => {
-        if (items.length === 0) return;
-        isReceivingSyncRef.current = true;
-        setComplaints(items);
-        queueMicrotask(() => {
-          isReceivingSyncRef.current = false;
-        });
-      },
-      "createdAt"
-    );
-
-    const unsubNotifs = subscribeToCollection<NotificationItem>(
-      COLLECTIONS.NOTIFICATIONS,
-      (items) => {
-        if (items.length === 0) return;
-        isReceivingSyncRef.current = true;
-        setNotifications(items);
-        queueMicrotask(() => {
-          isReceivingSyncRef.current = false;
-        });
-      },
-      "createdAt"
-    );
-
-    const unsubLogs = subscribeToCollection<ActivityLog>(
-      COLLECTIONS.ACTIVITY_LOGS,
-      (items) => {
-        if (items.length === 0) return;
-        isReceivingSyncRef.current = true;
-        setActivityLogs(items);
-        queueMicrotask(() => {
-          isReceivingSyncRef.current = false;
-        });
-      },
-      "timestamp"
-    );
-
-    return () => {
+    const cleanupSubs = () => {
       unsubUsers();
       unsubReqs();
       unsubComplaints();
       unsubNotifs();
       unsubLogs();
+    };
+
+    const unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
+      cleanupSubs();
+
+      if (!fbUser) {
+        setIsAuthenticated(false);
+        setIsAuthLoading(false);
+        setHouseholds([]);
+        setCollectors([]);
+        setRequests([]);
+        setComplaints([]);
+        setNotifications([]);
+        setActivityLogs([]);
+        return;
+      }
+
+      try {
+        const snap = await getDoc(doc(db!, COLLECTIONS.USERS, fbUser.uid));
+        if (snap.exists()) {
+          setCurrentUser({ id: snap.id, ...snap.data() } as User);
+        } else {
+          const fallbackUser: HouseholdUser = {
+            id: fbUser.uid,
+            name: fbUser.displayName || fbUser.email?.split("@")[0] || "WasteLink User",
+            email: fbUser.email || "",
+            phone: fbUser.phoneNumber || "+233 24 000 0000",
+            role: "household",
+            avatar: "/avatars/cartoon-1.svg",
+            location: "Accra",
+            address: "Accra",
+            landmark: "Near Main Road",
+            area: "Accra",
+            totalRequests: 0,
+            completedRequests: 0,
+            createdAt: new Date().toISOString(),
+          };
+          setCurrentUser(fallbackUser);
+          void saveUserToFirestore(fallbackUser);
+        }
+      } catch (err) {
+        console.warn("Could not load user profile from Firestore:", err);
+      }
+
+      setIsAuthenticated(true);
+      setIsAuthLoading(false);
+
+      unsubUsers = subscribeToCollection<User>(COLLECTIONS.USERS, (items) => {
+        isReceivingSyncRef.current = true;
+        const hhs = items.filter((u): u is HouseholdUser => u.role === "household");
+        const cols = items.filter((u): u is CollectorUser => u.role === "collector");
+        const adm = items.find((u): u is AdminUser => u.role === "admin");
+        setHouseholds(hhs);
+        setCollectors(cols);
+        if (adm) setAdmin(adm);
+
+        const me = items.find((u) => u.id === fbUser.uid);
+        if (me) setCurrentUser(me);
+
+        queueMicrotask(() => {
+          isReceivingSyncRef.current = false;
+        });
+      });
+
+      unsubReqs = subscribeToCollection<CollectionRequest>(
+        COLLECTIONS.REQUESTS,
+        (items) => {
+          isReceivingSyncRef.current = true;
+          setRequests(items);
+          queueMicrotask(() => {
+            isReceivingSyncRef.current = false;
+          });
+        },
+        "createdAt"
+      );
+
+      unsubComplaints = subscribeToCollection<Complaint>(
+        COLLECTIONS.COMPLAINTS,
+        (items) => {
+          isReceivingSyncRef.current = true;
+          setComplaints(items);
+          queueMicrotask(() => {
+            isReceivingSyncRef.current = false;
+          });
+        },
+        "createdAt"
+      );
+
+      unsubNotifs = subscribeToCollection<NotificationItem>(
+        COLLECTIONS.NOTIFICATIONS,
+        (items) => {
+          isReceivingSyncRef.current = true;
+          setNotifications(items);
+          queueMicrotask(() => {
+            isReceivingSyncRef.current = false;
+          });
+        },
+        "createdAt"
+      );
+
+      unsubLogs = subscribeToCollection<ActivityLog>(
+        COLLECTIONS.ACTIVITY_LOGS,
+        (items) => {
+          isReceivingSyncRef.current = true;
+          setActivityLogs(items);
+          queueMicrotask(() => {
+            isReceivingSyncRef.current = false;
+          });
+        },
+        "timestamp"
+      );
+    });
+
+    return () => {
+      unsubAuth();
+      cleanupSubs();
     };
   }, []);
 
@@ -491,6 +596,26 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
     };
     setNotifications((prev) => [newNotif, ...prev]);
     void saveNotificationToFirestore(newNotif);
+
+    // Dispatch Web Push via OneSignal when configured (targeted user or role broadcast)
+    const oneSignalAppId = process.env.NEXT_PUBLIC_ONESIGNAL_APP_ID;
+    if (
+      typeof window !== "undefined" &&
+      oneSignalAppId &&
+      !oneSignalAppId.startsWith("your_") &&
+      (userId !== "all" || role !== "all")
+    ) {
+      void fetch("/api/v1/notifications/push", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetUserId: userId !== "all" ? userId : undefined,
+          targetRole: userId === "all" ? role : undefined,
+          title,
+          message,
+        }),
+      }).catch(() => {});
+    }
   };
 
   // 1. Create on-demand collection request
@@ -527,8 +652,8 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
       )
     );
 
-    // Simulated backend: auto-quote from a nearby verified online collector if still unassigned after 3.5s
-    if (!isOfflineSimulated) {
+    // Simulated demo auto-quote ONLY when Firebase is not configured
+    if (!isFirebaseConfigured && !isOfflineSimulated) {
       const matchedCollector =
         collectors.find(
           (c) =>
@@ -1033,19 +1158,57 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
 
   // 11. Toggle Collector Online Availability
   const toggleCollectorOnline = (collectorId: string) => {
+    const target =
+      collectors.find((c) => c.id === collectorId) ||
+      (currentUser.id === collectorId ? (currentUser as CollectorUser) : null);
+    const nextState = target ? !target.isOnline : true;
+
     setCollectors((prev) =>
-      prev.map((c) => {
-        if (c.id !== collectorId) return c;
-        const nextState = !c.isOnline;
-        logActivity(
-          "AVAILABILITY_CHANGED",
-          c.name,
-          "collector",
-          `Status changed to ${nextState ? "ONLINE" : "OFFLINE"}`
-        );
-        return { ...c, isOnline: nextState };
-      })
+      prev.map((c) => (c.id === collectorId ? { ...c, isOnline: nextState } : c))
     );
+
+    if (currentUser.id === collectorId && currentUser.role === "collector") {
+      const updatedUser: CollectorUser = { ...(currentUser as CollectorUser), isOnline: nextState };
+      setCurrentUser(updatedUser);
+    }
+
+    void updateUserInFirestore(collectorId, { isOnline: nextState });
+    logActivity(
+      "AVAILABILITY_CHANGED",
+      target?.name || currentUser.name,
+      "collector",
+      `Status changed to ${nextState ? "ONLINE" : "OFFLINE"}`
+    );
+    showToast(
+      nextState
+        ? "You are now ONLINE and visible to nearby households!"
+        : "You are now OFFLINE.",
+      nextState ? "success" : "info"
+    );
+  };
+
+  // Admin: Update baseline trash pricing rules
+  const updatePricingConfig = (next: PricingConfig) => {
+    setPricingConfig(next);
+    try {
+      localStorage.setItem("wastelink_pricing_config", JSON.stringify(next));
+    } catch {
+      // Ignore storage errors
+    }
+    if (db && isFirebaseConfigured) {
+      void import("firebase/firestore").then(({ doc: fsDoc, setDoc: fsSetDoc }) => {
+        if (db) {
+          void fsSetDoc(fsDoc(db, "settings", "pricing"), next, { merge: true }).catch(() => {});
+        }
+      });
+    }
+    logActivity(
+      "PRICING_UPDATED",
+      admin.name,
+      "admin",
+      `Updated baseline GH₵ rates (1-2 bags: GH₵${next.bags1_2}, 3-5 bags: GH₵${next.bags3_5}, Half cart: GH₵${next.halfCart}, Full cart: GH₵${next.fullCart})`
+    );
+    showToast("Trash pricing rates updated across the platform!", "success");
   };
 
   // 12. Toggle Offline Simulation
@@ -1146,7 +1309,11 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
         toasts,
         showToast,
         dismissToast,
+        pricingConfig,
+        updatePricingConfig,
         firebaseEnabled: isFirebaseConfigured,
+        isAuthenticated,
+        isAuthLoading,
         seedFirebaseData,
       }}
     >

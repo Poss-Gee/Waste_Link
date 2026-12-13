@@ -4,6 +4,7 @@ export interface IntegrationStatus {
   paystack: boolean;
   cloudinary: boolean;
   cloudinarySigned: boolean;
+  onesignal: boolean;
 }
 
 export function getIntegrationStatus(): IntegrationStatus {
@@ -25,6 +26,9 @@ export function getIntegrationStatus(): IntegrationStatus {
       has(process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME) &&
       has(process.env.CLOUDINARY_API_KEY) &&
       has(process.env.CLOUDINARY_API_SECRET),
+    onesignal:
+      has(process.env.NEXT_PUBLIC_ONESIGNAL_APP_ID) &&
+      has(process.env.ONESIGNAL_REST_API_KEY),
   };
 }
 
