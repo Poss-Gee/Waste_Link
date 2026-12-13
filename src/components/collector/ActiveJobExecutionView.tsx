@@ -45,9 +45,16 @@ export default function ActiveJobExecutionView({
   } = useWasteApp();
   const collector = currentUser as CollectorUser;
 
-  // Find job: if requestId passed, use it; otherwise find active job
+  // Find job: if requestId belongs to this collector, use it; otherwise find active job
   const activeJob =
-    (requestId ? requests.find((r) => r.id === requestId) : null) ||
+    (requestId
+      ? requests.find(
+          (r) =>
+            r.id === requestId &&
+            r.collectorId === collector.id &&
+            r.status !== "cancelled"
+        )
+      : null) ||
     requests.find(
       (r) =>
         r.collectorId === collector.id &&

@@ -169,8 +169,8 @@ export default function CollectorDashboard({ onNavigate }: CollectorDashboardPro
         <div className="bg-white rounded-2xl p-6 border-2 border-[#2563EB] shadow-card space-y-4 animate-in fade-in">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-gray-100">
             <div className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-full bg-blue-500 animate-ping"></span>
-              <span className="font-bold text-xs uppercase tracking-wider text-blue-800">
+              <span className="w-3 h-3 rounded-full bg-orange-500 animate-ping"></span>
+              <span className="font-bold text-xs uppercase tracking-wider text-orange-600">
                 Active Job In Progress &bull; #{activeJob.id}
               </span>
             </div>

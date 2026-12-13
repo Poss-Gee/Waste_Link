@@ -736,6 +736,13 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
   // 2. Price negotiation: Propose price
   const proposePrice = (requestId: string, amount: number, note?: string) => {
     const isCollector = currentUser.role === "collector";
+    if (isCollector && !(currentUser as CollectorUser).isVerified) {
+      showToast(
+        "Your collector account is pending Admin verification. You cannot quote on jobs until verified.",
+        "warning"
+      );
+      return;
+    }
     const senderRole = isCollector ? "collector" : "household";
 
     setRequests((prev) =>

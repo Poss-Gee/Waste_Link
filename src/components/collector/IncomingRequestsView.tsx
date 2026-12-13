@@ -39,6 +39,13 @@ export default function IncomingRequestsView({ onOpenJob }: IncomingRequestsView
   );
 
   const handleOpenProposal = (req: CollectionRequest) => {
+    if (!collector.isVerified) {
+      showToast(
+        "Your account is pending Administrator verification. You cannot submit quotes yet.",
+        "warning"
+      );
+      return;
+    }
     setSelectedReq(req);
     setProposedAmount(req.initialEstimatedPrice || 45);
     setProposalNote("I can reach your location with my tricycle in 15 minutes.");
@@ -71,11 +78,19 @@ export default function IncomingRequestsView({ onOpenJob }: IncomingRequestsView
     <div className="space-y-6">
       
       {/* Header */}
-      <div className="bg-white rounded-2xl p-6 border border-gray-200 shadow-xs">
-        <h2 className="text-xl font-bold text-gray-900">Incoming Collection Requests</h2>
-        <p className="text-xs text-gray-500 mt-1">
-          Household rubbish pickup opportunities in your operating corridors ({collector.operatingAreas.join(", ")}). Submit your price proposals in Ghana cedis (GH₵).
-        </p>
+      <div className="bg-white rounded-2xl p-6 border border-gray-200 shadow-xs space-y-3">
+        <div>
+          <h2 className="text-xl font-bold text-gray-900">Incoming Collection Requests</h2>
+          <p className="text-xs text-gray-500 mt-1">
+            Household rubbish pickup opportunities in your operating corridors ({collector.operatingAreas.join(", ")}). Submit your price proposals in Ghana cedis (GH₵).
+          </p>
+        </div>
+
+        {!collector.isVerified && (
+          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-medium">
+            Your collector account is currently <strong>pending Administrator verification</strong>. You can preview requests here, and once an Admin approves your Ghana Card &amp; tricycle registration, you will be able to submit price quotes.
+          </div>
+        )}
       </div>
 
       {successToast && (
