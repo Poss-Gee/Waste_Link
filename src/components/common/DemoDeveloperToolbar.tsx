@@ -19,8 +19,10 @@ import {
   RotateCcw,
   LayoutDashboard,
   X,
+  Database,
 } from "lucide-react";
 import ConfirmDialog from "@/components/common/ConfirmDialog";
+import { isCloudinaryConfigured } from "@/lib/cloudinary";
 
 interface DemoDeveloperToolbarProps {
   isLandingMode: boolean;
@@ -44,6 +46,8 @@ export default function DemoDeveloperToolbar({
     syncOfflineQueue,
     isSyncing,
     resetAllDemoData,
+    firebaseEnabled,
+    seedFirebaseData,
   } = useWasteApp();
 
   const [isOpen, setIsOpen] = useState(false);
@@ -177,6 +181,31 @@ export default function DemoDeveloperToolbar({
                     <span>Replay Intro</span>
                   </button>
                 </div>
+              </div>
+
+              {/* Firebase Backend Status */}
+              <div className="p-2.5 rounded-xl bg-[#F5F8FC] border border-[#E2E8F0] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Database className={`w-3.5 h-3.5 ${firebaseEnabled ? "text-[#2563EB]" : "text-[#64748B]"}`} />
+                  <div>
+                    <span className="text-[11px] font-bold text-[#172B43] block leading-tight">
+                      {firebaseEnabled ? "Firebase Connected" : "Local Demo Mode"}
+                    </span>
+                    <span className="text-[10px] text-[#64748B]">
+                      {firebaseEnabled ? "Live Firestore" : "Local DB"} &bull;{" "}
+                      {isCloudinaryConfigured ? "Cloudinary" : "Local Photos"}
+                    </span>
+                  </div>
+                </div>
+                {firebaseEnabled && (
+                  <button
+                    type="button"
+                    onClick={seedFirebaseData}
+                    className="px-2.5 py-1 rounded-lg bg-[#2563EB] text-white text-[10px] font-bold hover:bg-[#1D4ED8] transition-colors shrink-0"
+                  >
+                    Seed Firestore
+                  </button>
+                )}
               </div>
 
               {/* Connectivity & Data Reset */}

@@ -16,6 +16,7 @@ import {
   Upload,
 } from "lucide-react";
 import GhanaMapPicker from "@/components/common/GhanaMapPicker";
+import { uploadWastePhoto } from "@/lib/firebaseService";
 
 interface RequestCollectionFormProps {
   onSuccess: (requestId: string) => void;
@@ -60,7 +61,25 @@ export default function RequestCollectionForm({
     "Please call when arriving at gate so we can unlock."
   );
   const [photoUrl, setPhotoUrl] = useState<string>(SAMPLE_WASTE_PHOTOS[0].url);
+  const [uploadedPhotoName, setUploadedPhotoName] = useState<string | null>(null);
   const [estimatedPrice, setEstimatedPrice] = useState<number>(45);
+
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      showToast("Please choose an image smaller than 5 MB.", "error");
+      return;
+    }
+    try {
+      const url = await uploadWastePhoto(file, "waste-photos");
+      setPhotoUrl(url);
+      setUploadedPhotoName(file.name);
+      showToast("Waste photo attached to your request.", "success");
+    } catch {
+      showToast("Could not upload photo. Please try again.", "error");
+    }
+  };
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<{
@@ -410,10 +429,37 @@ export default function RequestCollectionForm({
             ))}
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-gray-500">
-            <Camera className="w-4 h-4 text-gray-400" />
-            <span>Select one of the sample waste loads or upload a camera photo.</span>
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <div className="flex items-center gap-2 text-xs text-gray-500">
+              <Camera className="w-4 h-4 text-gray-400" />
+              <span>
+                {uploadedPhotoName
+                  ? `Uploaded: ${uploadedPhotoName}`
+                  : "Select a sample waste load or upload your own photo."}
+              </span>
+            </div>
+
+            <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-50 text-[#123B66] border border-blue-200 hover:bg-blue-100 text-xs font-bold cursor-pointer transition-colors">
+              <Upload className="w-3.5 h-3.5 text-[#2563EB]" />
+              <span>Upload / Take Photo</span>
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={handlePhotoUpload}
+                className="hidden"
+              />
+            </label>
           </div>
+
+          {uploadedPhotoName && (
+            <div className="rounded-xl overflow-hidden border-2 border-[#2563EB] aspect-video max-w-xs relative">
+              <img src={photoUrl} alt="Uploaded waste preview" className="w-full h-full object-cover" />
+              <span className="absolute top-2 left-2 bg-[#123B66] text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
+                Custom Photo
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Price Suggestion Banner */}

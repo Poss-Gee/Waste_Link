@@ -4,6 +4,8 @@ import React, { useState } from "react";
 import { useWasteApp } from "@/context/WasteAppContext";
 import DemoBanner from "@/components/common/DemoBanner";
 import { UserRole, HouseholdUser, CollectorUser } from "@/types";
+import { auth, isFirebaseConfigured } from "@/lib/firebase";
+import { firebaseSignUpEmail, firebaseSignInEmail } from "@/lib/firebaseService";
 import {
   Users,
   Truck,
@@ -40,22 +42,26 @@ export default function AuthView({ onSuccess, onCancel }: AuthViewProps) {
     admin,
     switchRole,
     switchUserById,
-    setCurrentUser,
+    registerUser,
     showToast,
   } = useWasteApp();
 
   const [mode, setMode] = useState<"signup" | "login">("signup");
   const [role, setRole] = useState<"household" | "collector">("household");
   const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [phone, setPhone] = useState("+233 24 ");
   const [area, setArea] = useState("East Legon");
   const [address, setAddress] = useState("");
   const [tricyclePlate, setTricyclePlate] = useState("");
   const [ghanaCard, setGhanaCard] = useState("");
   const [loginEmailOrPhone, setLoginEmailOrPhone] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handleSignUp = (e: React.FormEvent) => {
+  const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!fullName.trim() || fullName.trim().length < 3) {
       setErrorMsg("Please enter your full name (at least 3 characters).");
@@ -76,63 +82,145 @@ export default function AuthView({ onSuccess, onCancel }: AuthViewProps) {
       return;
     }
 
-    setErrorMsg(null);
+    if (isFirebaseConfigured) {
+      if (!email.trim() || !email.includes("@")) {
+        setErrorMsg("Please enter a valid email address.");
+        return;
+      }
+      if (password.length < 6) {
+        setErrorMsg("Password must be at least 6 characters.");
+        return;
+      }
+    }
 
-    if (role === "household") {
-      const newHh: HouseholdUser = {
-        id: "hh-" + Date.now().toString().slice(-4),
-        name: fullName.trim(),
-        email: `${fullName.trim().toLowerCase().replace(/\s+/g, ".")}@ghmail.com`,
-        phone: phone.trim(),
-        role: "household",
-        avatar: "/avatars/cartoon-1.svg",
-        location: `${area}, Accra`,
-        address: address.trim() || `House 12, ${area} Main Road`,
-        landmark: `Near ${area} Junction`,
-        area,
-        totalRequests: 0,
-        completedRequests: 0,
-        createdAt: new Date().toISOString(),
-      };
-      setCurrentUser(newHh);
-      showToast(`Welcome to WasteLink Ghana, ${newHh.name}!`, "success");
-      onSuccess("household");
-    } else {
-      const newCol: CollectorUser = {
-        id: "col-" + Date.now().toString().slice(-4),
-        name: fullName.trim(),
-        email: `${fullName.trim().toLowerCase().replace(/\s+/g, ".")}@ghmail.com`,
-        phone: phone.trim(),
-        role: "collector",
-        avatar: "/avatars/cartoon-4.svg",
-        location: `${area} Corridor`,
-        isVerified: false,
-        verificationStatus: "pending",
-        ghanaCardNumber: ghanaCard.trim().toUpperCase(),
-        tricycleRegNumber: tricyclePlate.trim().toUpperCase(),
-        tricycleModel: "Motor King 200cc Cargo",
-        isOnline: false,
-        currentLat: 5.65,
-        currentLng: -0.17,
-        rating: 0,
-        totalRatings: 0,
-        completedJobs: 0,
-        operatingAreas: [area],
-        earnings: { today: 0, thisWeek: 0, thisMonth: 0, total: 0 },
-        createdAt: new Date().toISOString(),
-      };
-      setCurrentUser(newCol);
-      showToast(`Collector account created for ${newCol.name}! Verification pending.`, "success");
-      onSuccess("collector");
+    setErrorMsg(null);
+    setIsSubmitting(true);
+
+    try {
+      let uid = (role === "household" ? "hh-" : "col-") + Date.now().toString().slice(-4);
+
+      if (isFirebaseConfigured) {
+        const fbUid = await firebaseSignUpEmail(email.trim(), password, fullName.trim());
+        if (fbUid) uid = fbUid;
+        const idToken = await auth?.currentUser?.getIdToken();
+        if (idToken) {
+          await fetch("/api/v1/auth/session", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ idToken }),
+          });
+          await fetch("/api/v1/auth/register", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              name: fullName.trim(),
+              phone: phone.trim(),
+              role,
+              area,
+              address: address.trim(),
+              tricycleRegNumber: tricyclePlate.trim(),
+              ghanaCardNumber: ghanaCard.trim(),
+            }),
+          });
+        }
+      }
+
+      if (role === "household") {
+        const newHh: HouseholdUser = {
+          id: uid,
+          name: fullName.trim(),
+          email: email.trim() || `${fullName.trim().toLowerCase().replace(/\s+/g, ".")}@ghmail.com`,
+          phone: phone.trim(),
+          role: "household",
+          avatar: "/avatars/cartoon-1.svg",
+          location: `${area}, Accra`,
+          address: address.trim() || `House 12, ${area} Main Road`,
+          landmark: `Near ${area} Junction`,
+          area,
+          totalRequests: 0,
+          completedRequests: 0,
+          createdAt: new Date().toISOString(),
+        };
+        registerUser(newHh);
+        showToast(`Welcome to WasteLink Ghana, ${newHh.name}!`, "success");
+        onSuccess("household");
+      } else {
+        const newCol: CollectorUser = {
+          id: uid,
+          name: fullName.trim(),
+          email: email.trim() || `${fullName.trim().toLowerCase().replace(/\s+/g, ".")}@ghmail.com`,
+          phone: phone.trim(),
+          role: "collector",
+          avatar: "/avatars/cartoon-4.svg",
+          location: `${area} Corridor`,
+          isVerified: false,
+          verificationStatus: "pending",
+          ghanaCardNumber: ghanaCard.trim().toUpperCase(),
+          tricycleRegNumber: tricyclePlate.trim().toUpperCase(),
+          tricycleModel: "Motor King 200cc Cargo",
+          isOnline: false,
+          currentLat: 5.65,
+          currentLng: -0.17,
+          rating: 0,
+          totalRatings: 0,
+          completedJobs: 0,
+          operatingAreas: [area],
+          earnings: { today: 0, thisWeek: 0, thisMonth: 0, total: 0 },
+          createdAt: new Date().toISOString(),
+        };
+        registerUser(newCol);
+        showToast(`Collector account created for ${newCol.name}! Verification pending.`, "success");
+        onSuccess("collector");
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Sign up failed.";
+      setErrorMsg(msg);
+      showToast(msg, "error");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     const query = loginEmailOrPhone.trim().toLowerCase();
     if (!query) {
       setErrorMsg("Enter your phone number or email, or pick a demo account above.");
       return;
+    }
+
+    if (isFirebaseConfigured && query.includes("@") && loginPassword) {
+      setIsSubmitting(true);
+      try {
+        const uid = await firebaseSignInEmail(query, loginPassword);
+        const idToken = await auth?.currentUser?.getIdToken();
+        if (idToken) {
+          await fetch("/api/v1/auth/session", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ idToken }),
+          });
+        }
+        const matchedByUid = [...households, ...collectors, admin].find(
+          (u) => u.id === uid || u.email.toLowerCase() === query
+        );
+        if (matchedByUid) {
+          switchUserById(matchedByUid.id);
+          showToast(`Signed in as ${matchedByUid.name}`, "success");
+          onSuccess(matchedByUid.role);
+          return;
+        }
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : "Invalid email or password.");
+        showToast("Firebase sign-in failed.", "error");
+        setIsSubmitting(false);
+        return;
+      } finally {
+        setIsSubmitting(false);
+      }
     }
 
     const allUsers = [...households, ...collectors, admin];
@@ -309,6 +397,31 @@ export default function AuthView({ onSuccess, onCancel }: AuthViewProps) {
                   </select>
                 </div>
 
+                {isFirebaseConfigured && (
+                  <>
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">Email Address</label>
+                      <input
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="you@example.com"
+                        className="w-full text-xs px-3 py-2.5 rounded-xl border border-gray-300 focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">Password</label>
+                      <input
+                        type="password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Minimum 6 characters"
+                        className="w-full text-xs px-3 py-2.5 rounded-xl border border-gray-300 focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
+                      />
+                    </div>
+                  </>
+                )}
+
                 {role === "household" ? (
                   <div>
                     <label className="block text-xs font-semibold text-gray-700 mb-1">Street / House Address</label>
@@ -348,10 +461,15 @@ export default function AuthView({ onSuccess, onCancel }: AuthViewProps) {
 
               <button
                 type="submit"
-                className="w-full py-3.5 bg-[#123B66] hover:bg-[#2563EB] text-white font-bold rounded-xl text-xs shadow-md transition-colors flex items-center justify-center gap-2"
+                disabled={isSubmitting}
+                className="w-full py-3.5 bg-[#123B66] hover:bg-[#2563EB] text-white font-bold rounded-xl text-xs shadow-md transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                <span>Create {role === "household" ? "Household" : "Collector"} Account</span>
+                <span>
+                  {isSubmitting
+                    ? "Creating Account..."
+                    : `Create ${role === "household" ? "Household" : "Collector"} Account`}
+                </span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
@@ -370,12 +488,28 @@ export default function AuthView({ onSuccess, onCancel }: AuthViewProps) {
                 />
               </div>
 
+              {isFirebaseConfigured && (
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Password (for Firebase email sign-in)
+                  </label>
+                  <input
+                    type="password"
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="Enter your password"
+                    className="w-full text-xs px-3 py-2.5 rounded-xl border border-gray-300 focus:ring-2 focus:ring-blue-500 focus:outline-hidden"
+                  />
+                </div>
+              )}
+
               <button
                 type="submit"
-                className="w-full py-3.5 bg-[#123B66] hover:bg-[#2563EB] text-white font-bold rounded-xl text-xs shadow-md transition-colors flex items-center justify-center gap-2"
+                disabled={isSubmitting}
+                className="w-full py-3.5 bg-[#123B66] hover:bg-[#2563EB] text-white font-bold rounded-xl text-xs shadow-md transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 <LogIn className="w-4 h-4" />
-                <span>Sign In</span>
+                <span>{isSubmitting ? "Signing In..." : "Sign In"}</span>
               </button>
             </form>
           )}

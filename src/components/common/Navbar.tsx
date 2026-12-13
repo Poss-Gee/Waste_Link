@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   Truck,
   Users,
+  SlidersHorizontal,
 } from "lucide-react";
 
 interface NavItem {
@@ -159,11 +160,7 @@ export default function Navbar({ currentTab, onTabChange }: NavbarProps) {
                 {item.label}
                 {item.badge && (
                   <span
-                    className={`ml-1.5 px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                      currentTab === item.id
-                        ? "bg-[#2563EB] text-white"
-                        : "bg-[#DBEAFE] text-[#123B66]"
-                    }`}
+                    className="ml-1.5 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-orange-500 text-white"
                   >
                     {item.badge}
                   </span>
@@ -187,7 +184,7 @@ export default function Navbar({ currentTab, onTabChange }: NavbarProps) {
               >
                 <Bell className="w-5 h-5" />
                 {unreadCount > 0 && (
-                  <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-[#2563EB] text-white text-[10px] font-bold flex items-center justify-center">
+                  <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-orange-500 text-white text-[10px] font-bold flex items-center justify-center">
                     {unreadCount}
                   </span>
                 )}
@@ -244,7 +241,7 @@ export default function Navbar({ currentTab, onTabChange }: NavbarProps) {
                         >
                           <div
                             className={`w-2 h-2 rounded-full mt-1.5 flex-shrink-0 ${
-                              !notif.read ? "bg-[#2563EB]" : "bg-[#CBD5E1]"
+                              !notif.read ? "bg-orange-500" : "bg-[#CBD5E1]"
                             }`}
                           />
                           <div className="flex-1">
@@ -339,6 +336,18 @@ export default function Navbar({ currentTab, onTabChange }: NavbarProps) {
                     <button
                       type="button"
                       onClick={() => {
+                        onTabChange("toggle_demo");
+                        setShowProfileMenu(false);
+                      }}
+                      className="w-full text-left px-4 py-2 text-[#64748B] hover:bg-[#F5F8FC] flex items-center gap-2 font-medium"
+                    >
+                      <SlidersHorizontal className="w-4 h-4 text-[#2563EB]" />
+                      <span>Developer &amp; Seed Tools</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
                         onTabChange("auth");
                         setShowProfileMenu(false);
                       }}
@@ -393,7 +402,7 @@ export default function Navbar({ currentTab, onTabChange }: NavbarProps) {
             >
               <span>{item.label}</span>
               {item.badge && (
-                <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-[#2563EB] text-white">
+                <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-orange-500 text-white">
                   {item.badge}
                 </span>
               )}

@@ -1,0 +1,68 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function getUserRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && getUserRole() == 'admin';
+    }
+
+    // Users collection (households, collectors, admins)
+    match /users/{userId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && request.auth.uid == userId;
+      allow update: if isSignedIn() && (
+        request.auth.uid == userId || isAdmin()
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Collection requests & price negotiations
+    match /requests/{requestId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isSignedIn() && (
+        resource.data.householdId == request.auth.uid ||
+        resource.data.collectorId == request.auth.uid ||
+        resource.data.status == 'requested' ||
+        isAdmin()
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Complaints & disputes
+    match /complaints/{complaintId} {
+      allow read: if isSignedIn() && (
+        resource.data.submittedById == request.auth.uid || isAdmin()
+      );
+      allow create: if isSignedIn();
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Notifications
+    match /notifications/{notifId} {
+      allow read, update: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        resource.data.role == getUserRole() ||
+        resource.data.role == 'all' ||
+        isAdmin()
+      );
+      allow create: if isSignedIn();
+    }
+
+    // Audit activity logs
+    match /activityLogs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isSignedIn();
+    }
+  }
+}
+

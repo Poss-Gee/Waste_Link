@@ -10,6 +10,7 @@ import WheelieBinSplash from "@/components/common/WheelieBinSplash";
 import ToastContainer from "@/components/common/ToastContainer";
 import CedisIcon from "@/components/common/CedisIcon";
 import DemoDeveloperToolbar from "@/components/common/DemoDeveloperToolbar";
+import ServiceWorkerRegister from "@/components/common/ServiceWorkerRegister";
 
 // Household Views
 import HouseholdDashboard from "@/components/household/HouseholdDashboard";
@@ -48,10 +49,14 @@ function WasteLinkMainApp() {
   const [isAuthMode, setIsAuthMode] = useState<boolean>(false);
   const [showSplash, setShowSplash] = useState<boolean>(false);
   const [forceNegotiationView, setForceNegotiationView] = useState<boolean>(false);
+  const [showDemoToolbar, setShowDemoToolbar] = useState<boolean>(false);
 
   // Show wheelie-bin launch animation on first visit in this session
   useEffect(() => {
     try {
+      if (typeof window !== "undefined" && window.location.search.includes("demo=1")) {
+        setShowDemoToolbar(true);
+      }
       const seen = sessionStorage.getItem("wastelink_splash_seen");
       if (!seen) {
         setShowSplash(true);
@@ -108,12 +113,19 @@ function WasteLinkMainApp() {
 
   return (
     <div className="flex-1 flex flex-col min-h-screen bg-[#F5F8FC]">
+      <ServiceWorkerRegister />
       {showSplash && <WheelieBinSplash onComplete={handleSplashComplete} />}
 
       {/* Top Navigation */}
       <Navbar
         currentTab={activeTab}
-        onTabChange={(tab) => handleTabChange(tab)}
+        onTabChange={(tab) => {
+          if (tab === "toggle_demo") {
+            setShowDemoToolbar((prev) => !prev);
+            return;
+          }
+          handleTabChange(tab);
+        }}
       />
 
       {/* Main Content Area */}
@@ -328,10 +340,13 @@ function WasteLinkMainApp() {
 
               <button
                 onClick={() => handleTabChange("tracking")}
-                className={`flex flex-col items-center text-[10px] font-semibold py-1 px-2 rounded-lg ${
+                className={`relative flex flex-col items-center text-[10px] font-semibold py-1 px-2 rounded-lg ${
                   activeTab === "tracking" ? "text-[#123B66] font-bold" : "text-gray-500"
                 }`}
               >
+                {requests.some((r) => r.householdId === currentUser.id && r.status !== "paid" && r.status !== "cancelled") && (
+                  <span className="absolute top-1 right-2.5 w-2 h-2 rounded-full bg-orange-500" />
+                )}
                 <Clock className="w-5 h-5 mb-0.5" />
                 <span>Tracking</span>
               </button>
@@ -372,10 +387,13 @@ function WasteLinkMainApp() {
 
               <button
                 onClick={() => handleTabChange("jobs")}
-                className={`flex flex-col items-center text-[10px] font-semibold py-1 px-2 rounded-lg ${
+                className={`relative flex flex-col items-center text-[10px] font-semibold py-1 px-2 rounded-lg ${
                   activeTab === "jobs" ? "text-[#123B66] font-bold" : "text-gray-500"
                 }`}
               >
+                {requests.some((r) => r.collectorId === currentUser.id && r.status !== "paid" && r.status !== "cancelled") && (
+                  <span className="absolute top-1 right-2.5 w-2 h-2 rounded-full bg-orange-500" />
+                )}
                 <Truck className="w-5 h-5 mb-0.5" />
                 <span>Active Job</span>
               </button>
@@ -462,24 +480,26 @@ function WasteLinkMainApp() {
       {/* Footer */}
       <Footer />
 
-      {/* Collapsible Demo / Developer Toolbar */}
-      <DemoDeveloperToolbar
-        isLandingMode={isLandingMode}
-        isAuthMode={isAuthMode}
-        onSelectView={(view) => {
-          if (view === "landing") {
-            setIsLandingMode(true);
-            setIsAuthMode(false);
-          } else if (view === "auth") {
-            setIsAuthMode(true);
-            setIsLandingMode(false);
-          } else {
-            setIsLandingMode(false);
-            setIsAuthMode(false);
-          }
-        }}
-        onReplayIntro={() => setShowSplash(true)}
-      />
+      {/* Collapsible Demo / Developer Toolbar (hidden by default; open via ?demo=1 or Profile Menu) */}
+      {showDemoToolbar && (
+        <DemoDeveloperToolbar
+          isLandingMode={isLandingMode}
+          isAuthMode={isAuthMode}
+          onSelectView={(view) => {
+            if (view === "landing") {
+              setIsLandingMode(true);
+              setIsAuthMode(false);
+            } else if (view === "auth") {
+              setIsAuthMode(true);
+              setIsLandingMode(false);
+            } else {
+              setIsLandingMode(false);
+              setIsAuthMode(false);
+            }
+          }}
+          onReplayIntro={() => setShowSplash(true)}
+        />
+      )}
 
       {/* Global Toast Notifications */}
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />

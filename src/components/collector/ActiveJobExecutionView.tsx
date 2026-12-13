@@ -20,6 +20,7 @@ import {
   MessageSquare,
 } from "lucide-react";
 import PriceNegotiationChat from "@/components/household/PriceNegotiationChat";
+import { uploadWastePhoto } from "@/lib/firebaseService";
 
 interface ActiveJobExecutionViewProps {
   requestId?: string;
@@ -258,10 +259,32 @@ export default function ActiveJobExecutionView({
           {/* Evidence photo upload if in progress */}
           {activeJob.status === "in_progress" && (
             <div className="p-4 bg-gray-50 rounded-2xl border border-gray-200 space-y-3">
-              <span className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
-                <Camera className="w-4 h-4 text-blue-600" />
-                Upload Loaded Tricycle Proof (Municipal Landfill Compliance)
-              </span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
+                  <Camera className="w-4 h-4 text-blue-600" />
+                  Upload Loaded Tricycle Proof (Municipal Landfill Compliance)
+                </span>
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 text-[#123B66] border border-blue-200 hover:bg-blue-100 text-[11px] font-bold cursor-pointer transition-colors">
+                  <Upload className="w-3.5 h-3.5 text-[#2563EB]" />
+                  <span>Take / Upload Proof</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      try {
+                        const url = await uploadWastePhoto(file, "waste-photos/completion");
+                        setCompletionPhoto(url);
+                      } catch {
+                        // Ignore upload failure
+                      }
+                    }}
+                    className="hidden"
+                  />
+                </label>
+              </div>
 
               <div className="grid grid-cols-2 gap-3">
                 {SAMPLE_COMPLETION_PHOTOS.map((url, i) => (
@@ -279,6 +302,15 @@ export default function ActiveJobExecutionView({
                   </div>
                 ))}
               </div>
+
+              {!SAMPLE_COMPLETION_PHOTOS.includes(completionPhoto) && (
+                <div className="rounded-xl overflow-hidden border-2 border-[#2563EB] aspect-video max-w-xs relative">
+                  <img src={completionPhoto} alt="Custom proof" className="w-full h-full object-cover" />
+                  <span className="absolute top-2 left-2 bg-[#123B66] text-white text-[10px] font-bold px-2 py-0.5 rounded">
+                    Uploaded Proof
+                  </span>
+                </div>
+              )}
             </div>
           )}
 

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useState, useEffect, useRef } from "react";
 import {
   User,
   UserRole,
@@ -16,6 +16,19 @@ import {
   PriceOffer,
 } from "@/types";
 import { ToastMessage, ToastType } from "@/components/common/ToastContainer";
+import { isFirebaseConfigured } from "@/lib/firebase";
+import {
+  COLLECTIONS,
+  subscribeToCollection,
+  saveUserToFirestore,
+  updateUserInFirestore,
+  saveRequestToFirestore,
+  saveComplaintToFirestore,
+  saveNotificationToFirestore,
+  markNotificationReadInFirestore,
+  saveActivityLogToFirestore,
+  seedFirestoreDemoData,
+} from "@/lib/firebaseService";
 import {
   INITIAL_HOUSEHOLDS,
   INITIAL_COLLECTORS,
@@ -50,6 +63,7 @@ interface WasteAppContextType {
   
   // Actions
   resetAllDemoData: () => void;
+  registerUser: (user: HouseholdUser | CollectorUser) => void;
   createCollectionRequest: (data: Partial<CollectionRequest>) => CollectionRequest;
   proposePrice: (requestId: string, amount: number, note?: string) => void;
   acceptPriceOffer: (requestId: string, offerId: string) => void;
@@ -76,6 +90,10 @@ interface WasteAppContextType {
   toasts: ToastMessage[];
   showToast: (message: string, type?: ToastType) => void;
   dismissToast: (id: string) => void;
+
+  // Firebase Backend Status
+  firebaseEnabled: boolean;
+  seedFirebaseData: () => Promise<void>;
 }
 
 const STORAGE_KEYS = {
@@ -108,6 +126,10 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  const tabIdRef = useRef<string>("tab-" + Math.random().toString(36).slice(2));
+  const channelRef = useRef<BroadcastChannel | null>(null);
+  const isReceivingSyncRef = useRef<boolean>(false);
 
   const dismissToast = (id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -170,7 +192,7 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
     setIsHydrated(true);
   }, []);
 
-  // Sync to LocalStorage on changes
+  // Sync to LocalStorage + BroadcastChannel on changes
   useEffect(() => {
     if (!isHydrated) return;
     try {
@@ -182,6 +204,21 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem(STORAGE_KEYS.NOTIFICATIONS, JSON.stringify(notifications));
       localStorage.setItem(STORAGE_KEYS.ACTIVITY_LOGS, JSON.stringify(activityLogs));
       localStorage.setItem(STORAGE_KEYS.OFFLINE_QUEUE, JSON.stringify(offlineQueue));
+
+      if (!isReceivingSyncRef.current && channelRef.current) {
+        channelRef.current.postMessage({
+          type: "STATE_SYNC",
+          senderId: tabIdRef.current,
+          payload: {
+            households,
+            collectors,
+            requests,
+            complaints,
+            notifications,
+            activityLogs,
+          },
+        });
+      }
     } catch (err) {
       console.warn("Could not save to local storage:", err);
     }
@@ -196,6 +233,152 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
     offlineQueue,
     isHydrated,
   ]);
+
+  // Multi-tab real-time sync listener (BroadcastChannel + storage fallback)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const applyRemoteState = (payload: {
+      households?: HouseholdUser[];
+      collectors?: CollectorUser[];
+      requests?: CollectionRequest[];
+      complaints?: Complaint[];
+      notifications?: NotificationItem[];
+      activityLogs?: ActivityLog[];
+    }) => {
+      isReceivingSyncRef.current = true;
+      if (payload.households) setHouseholds(payload.households);
+      if (payload.collectors) setCollectors(payload.collectors);
+      if (payload.requests) setRequests(payload.requests);
+      if (payload.complaints) setComplaints(payload.complaints);
+      if (payload.notifications) setNotifications(payload.notifications);
+      if (payload.activityLogs) setActivityLogs(payload.activityLogs);
+      queueMicrotask(() => {
+        isReceivingSyncRef.current = false;
+      });
+    };
+
+    let channel: BroadcastChannel | null = null;
+    if ("BroadcastChannel" in window) {
+      channel = new BroadcastChannel("wastelink_realtime");
+      channelRef.current = channel;
+      channel.onmessage = (event) => {
+        if (event.data?.type === "STATE_SYNC" && event.data.senderId !== tabIdRef.current) {
+          applyRemoteState(event.data.payload);
+        }
+      };
+    }
+
+    const handleStorage = (e: StorageEvent) => {
+      if (!e.newValue) return;
+      try {
+        if (e.key === STORAGE_KEYS.REQUESTS) applyRemoteState({ requests: JSON.parse(e.newValue) });
+        if (e.key === STORAGE_KEYS.NOTIFICATIONS) applyRemoteState({ notifications: JSON.parse(e.newValue) });
+        if (e.key === STORAGE_KEYS.COLLECTORS) applyRemoteState({ collectors: JSON.parse(e.newValue) });
+        if (e.key === STORAGE_KEYS.HOUSEHOLDS) applyRemoteState({ households: JSON.parse(e.newValue) });
+        if (e.key === STORAGE_KEYS.COMPLAINTS) applyRemoteState({ complaints: JSON.parse(e.newValue) });
+      } catch {
+        // Ignore malformed storage events
+      }
+    };
+
+    window.addEventListener("storage", handleStorage);
+    return () => {
+      window.removeEventListener("storage", handleStorage);
+      if (channel) {
+        channel.close();
+        channelRef.current = null;
+      }
+    };
+  }, []);
+
+  // Live Cloud Firestore subscriptions when Firebase is configured in .env.local
+  useEffect(() => {
+    if (!isFirebaseConfigured) return;
+
+    const unsubUsers = subscribeToCollection<User>(COLLECTIONS.USERS, (items) => {
+      if (items.length === 0) return;
+      isReceivingSyncRef.current = true;
+      const hhs = items.filter((u): u is HouseholdUser => u.role === "household");
+      const cols = items.filter((u): u is CollectorUser => u.role === "collector");
+      const adm = items.find((u): u is AdminUser => u.role === "admin");
+      if (hhs.length > 0) setHouseholds(hhs);
+      if (cols.length > 0) setCollectors(cols);
+      if (adm) setAdmin(adm);
+      queueMicrotask(() => {
+        isReceivingSyncRef.current = false;
+      });
+    });
+
+    const unsubReqs = subscribeToCollection<CollectionRequest>(
+      COLLECTIONS.REQUESTS,
+      (items) => {
+        if (items.length === 0) return;
+        isReceivingSyncRef.current = true;
+        setRequests(items);
+        queueMicrotask(() => {
+          isReceivingSyncRef.current = false;
+        });
+      },
+      "createdAt"
+    );
+
+    const unsubComplaints = subscribeToCollection<Complaint>(
+      COLLECTIONS.COMPLAINTS,
+      (items) => {
+        if (items.length === 0) return;
+        isReceivingSyncRef.current = true;
+        setComplaints(items);
+        queueMicrotask(() => {
+          isReceivingSyncRef.current = false;
+        });
+      },
+      "createdAt"
+    );
+
+    const unsubNotifs = subscribeToCollection<NotificationItem>(
+      COLLECTIONS.NOTIFICATIONS,
+      (items) => {
+        if (items.length === 0) return;
+        isReceivingSyncRef.current = true;
+        setNotifications(items);
+        queueMicrotask(() => {
+          isReceivingSyncRef.current = false;
+        });
+      },
+      "createdAt"
+    );
+
+    const unsubLogs = subscribeToCollection<ActivityLog>(
+      COLLECTIONS.ACTIVITY_LOGS,
+      (items) => {
+        if (items.length === 0) return;
+        isReceivingSyncRef.current = true;
+        setActivityLogs(items);
+        queueMicrotask(() => {
+          isReceivingSyncRef.current = false;
+        });
+      },
+      "timestamp"
+    );
+
+    return () => {
+      unsubUsers();
+      unsubReqs();
+      unsubComplaints();
+      unsubNotifs();
+      unsubLogs();
+    };
+  }, []);
+
+  const seedFirebaseData = async () => {
+    try {
+      const count = await seedFirestoreDemoData();
+      showToast(`Seeded ${count} documents into Cloud Firestore!`, "success");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to seed Firestore.", "error");
+    }
+  };
 
   // Switch role helper
   const switchRole = (role: UserRole) => {
@@ -241,6 +424,37 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
     showToast("Demo data reset to initial Ghanaian sample dataset.", "info");
   };
 
+  // Register new user & persist to simulated backend
+  const registerUser = (newUser: HouseholdUser | CollectorUser) => {
+    if (newUser.role === "household") {
+      setHouseholds((prev) => [newUser, ...prev]);
+      logActivity(
+        "HOUSEHOLD_REGISTERED",
+        newUser.name,
+        "household",
+        `New household registered in ${newUser.area}`
+      );
+    } else {
+      setCollectors((prev) => [newUser, ...prev]);
+      logActivity(
+        "COLLECTOR_REGISTERED",
+        newUser.name,
+        "collector",
+        `New tricycle operator (${newUser.tricycleRegNumber}) submitted credentials for verification`
+      );
+      addNotification(
+        admin.id,
+        "admin",
+        "New Collector Verification",
+        `${newUser.name} (${newUser.tricycleRegNumber}) registered and is awaiting approval.`,
+        "info",
+        "/admin/verifications"
+      );
+    }
+    setCurrentUser(newUser);
+    void saveUserToFirestore(newUser);
+  };
+
   // Helper to add activity log
   const logActivity = (action: string, actor: string, actorRole: UserRole | "system", details: string) => {
     const newLog: ActivityLog = {
@@ -252,6 +466,7 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
       timestamp: new Date().toISOString(),
     };
     setActivityLogs((prev) => [newLog, ...prev]);
+    void saveActivityLogToFirestore(newLog);
   };
 
   // Helper to add notification
@@ -275,6 +490,7 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
       createdAt: new Date().toISOString(),
     };
     setNotifications((prev) => [newNotif, ...prev]);
+    void saveNotificationToFirestore(newNotif);
   };
 
   // 1. Create on-demand collection request
@@ -302,6 +518,7 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
     };
 
     setRequests((prev) => [newReq, ...prev]);
+    void saveRequestToFirestore(newReq);
 
     // Update household stats
     setHouseholds((prev) =>
@@ -309,6 +526,67 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
         h.id === currentUser.id ? { ...h, totalRequests: h.totalRequests + 1 } : h
       )
     );
+
+    // Simulated backend: auto-quote from a nearby verified online collector if still unassigned after 3.5s
+    if (!isOfflineSimulated) {
+      const matchedCollector =
+        collectors.find(
+          (c) =>
+            c.isVerified &&
+            c.isOnline &&
+            c.operatingAreas.some((a) => a.toLowerCase() === newReq.area.toLowerCase())
+        ) || collectors.find((c) => c.isVerified && c.isOnline);
+
+      if (matchedCollector) {
+        setTimeout(() => {
+          const quoteAmount = (newReq.initialEstimatedPrice || 45) + 5;
+          const autoOffer: PriceOffer = {
+            id: "off-" + Date.now(),
+            senderId: matchedCollector.id,
+            senderName: matchedCollector.name,
+            proposedBy: "collector",
+            amount: quoteAmount,
+            note: `I am currently near ${newReq.area} with my ${matchedCollector.tricycleModel.split(" ")[0]} and can pick this up in 12 mins.`,
+            timestamp: new Date().toISOString(),
+            status: "pending",
+          };
+
+          let didQuote = false;
+          setRequests((prev) =>
+            prev.map((r) => {
+              if (r.id === newReq.id && r.status === "requested") {
+                didQuote = true;
+                return {
+                  ...r,
+                  status: "negotiating",
+                  collectorId: matchedCollector.id,
+                  collectorName: matchedCollector.name,
+                  collectorPhone: matchedCollector.phone,
+                  collectorAvatar: matchedCollector.avatar,
+                  negotiationHistory: [...r.negotiationHistory, autoOffer],
+                };
+              }
+              return r;
+            })
+          );
+
+          if (didQuote) {
+            addNotification(
+              newReq.householdId,
+              "household",
+              "New Collector Price Quote",
+              `${matchedCollector.name} proposed GH₵ ${quoteAmount} for request #${newReq.id}.`,
+              "negotiation",
+              "/household/negotiation"
+            );
+            showToast(
+              `${matchedCollector.name.split(" ")[0]} proposed GH₵ ${quoteAmount} for #${newReq.id}!`,
+              "info"
+            );
+          }
+        }, 3500);
+      }
+    }
 
     logActivity(
       "NEW_COLLECTION_REQUEST",
@@ -368,12 +646,14 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
           o.status === "pending" ? { ...o, status: "countered" as const } : o
         );
 
-        return {
+        const updatedReq: CollectionRequest = {
           ...r,
           ...updatedCollectorFields,
           status: "negotiating",
           negotiationHistory: [...updatedHistory, newOffer],
         };
+        void saveRequestToFirestore(updatedReq);
+        return updatedReq;
       })
     );
 
@@ -407,12 +687,14 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
           o.id === offerId ? { ...o, status: "accepted" as const } : o
         );
 
-        return {
+        const updatedReq: CollectionRequest = {
           ...r,
           agreedPrice: targetOffer.amount,
           status: "price_agreed",
           negotiationHistory: updatedHistory,
         };
+        void saveRequestToFirestore(updatedReq);
+        return updatedReq;
       })
     );
 
@@ -489,7 +771,9 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
         if (newStatus === "completed") {
           updates.completedAt = new Date().toISOString();
         }
-        return { ...r, ...updates };
+        const updatedReq: CollectionRequest = { ...r, ...updates };
+        void saveRequestToFirestore(updatedReq);
+        return updatedReq;
       })
     );
 
@@ -534,7 +818,7 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
     setRequests((prev) =>
       prev.map((r) => {
         if (r.id !== requestId) return r;
-        return {
+        const updatedReq: CollectionRequest = {
           ...r,
           status: "paid",
           paymentMethod: method,
@@ -544,6 +828,8 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
           receiptNumber,
           paidAt: new Date().toISOString(),
         };
+        void saveRequestToFirestore(updatedReq);
+        return updatedReq;
       })
     );
 
@@ -667,6 +953,7 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
     };
 
     setComplaints((prev) => [newComplaint, ...prev]);
+    void saveComplaintToFirestore(newComplaint);
 
     logActivity(
       "COMPLAINT_FILED",
@@ -713,11 +1000,16 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
     setCollectors((prev) =>
       prev.map((c) => {
         if (c.id !== collectorId) return c;
-        return {
+        const updated = {
           ...c,
           isVerified: approved,
-          verificationStatus: approved ? "approved" : "rejected",
+          verificationStatus: (approved ? "approved" : "rejected") as CollectorUser["verificationStatus"],
         };
+        void updateUserInFirestore(collectorId, {
+          isVerified: updated.isVerified,
+          verificationStatus: updated.verificationStatus,
+        });
+        return updated;
       })
     );
 
@@ -809,6 +1101,7 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
     setNotifications((prev) =>
       prev.map((n) => (n.id === notifId ? { ...n, read: true } : n))
     );
+    void markNotificationReadInFirestore(notifId);
   };
 
   const markAllNotificationsRead = () => {
@@ -836,6 +1129,7 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
         syncOfflineQueue,
         isSyncing,
         resetAllDemoData,
+        registerUser,
         createCollectionRequest,
         proposePrice,
         acceptPriceOffer,
@@ -852,6 +1146,8 @@ export function WasteAppProvider({ children }: { children: React.ReactNode }) {
         toasts,
         showToast,
         dismissToast,
+        firebaseEnabled: isFirebaseConfigured,
+        seedFirebaseData,
       }}
     >
       {children}

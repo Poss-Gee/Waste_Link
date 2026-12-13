@@ -141,8 +141,8 @@ export default function HouseholdDashboard({ onNavigate }: HouseholdDashboardPro
         <div className="bg-white rounded-2xl p-6 border-2 border-blue-600 shadow-card animate-in fade-in">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-gray-100">
             <div className="flex items-center gap-2">
-              <div className="w-3 h-3 rounded-full bg-blue-500 animate-ping"></div>
-              <span className="text-xs font-bold uppercase tracking-wider text-blue-800">
+              <div className="w-3 h-3 rounded-full bg-orange-500 animate-ping"></div>
+              <span className="text-xs font-bold uppercase tracking-wider text-orange-600">
                 Active Collection &bull; #{activeRequest.id}
               </span>
             </div>
@@ -166,7 +166,7 @@ export default function HouseholdDashboard({ onNavigate }: HouseholdDashboardPro
                   <>
                     <div className="w-8 h-8 rounded-full overflow-hidden bg-blue-100">
                       <img
-                        src={activeRequest.collectorAvatar || "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=100"}
+                        src={activeRequest.collectorAvatar || "/avatars/cartoon-2.svg"}
                         alt={activeRequest.collectorName}
                         className="w-full h-full object-cover"
                       />

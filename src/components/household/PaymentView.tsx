@@ -37,6 +37,9 @@ export default function PaymentView({ request, onPaymentSuccess }: PaymentViewPr
   } | null>(null);
 
   const [showReceiptModal, setShowReceiptModal] = useState(false);
+  const [showUssdModal, setShowUssdModal] = useState(false);
+  const [ussdPin, setUssdPin] = useState("");
+  const [ussdError, setUssdError] = useState<string | null>(null);
 
   // Rating State after payment
   const [rating, setRating] = useState(5);
@@ -45,24 +48,12 @@ export default function PaymentView({ request, onPaymentSuccess }: PaymentViewPr
 
   const amount = request.agreedPrice || request.initialEstimatedPrice || 45;
 
-  const handlePay = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    if (paymentMethod === "momo") {
-      const normalized = phoneNumber.replace(/[\s-]/g, "");
-      if (!/^(\+233|0)[235]\d{8}$/.test(normalized)) {
-        setPhoneError("Enter a valid Ghanaian MoMo number (e.g. 024 456 7890 or +233 24 456 7890).");
-        showToast("Please enter a valid Ghanaian Mobile Money number.", "error");
-        return;
-      }
-      setPhoneError(null);
-    }
-
+  const executePayment = async () => {
     setIsProcessing(true);
 
     try {
       // Simulate network / USSD prompt delay
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await new Promise((resolve) => setTimeout(resolve, 1100));
 
       const res = await processPayment(
         request.id,
@@ -83,7 +74,7 @@ export default function PaymentView({ request, onPaymentSuccess }: PaymentViewPr
           particleCount: 100,
           spread: 70,
           origin: { y: 0.6 },
-          colors: ["#123B66", "#2563EB", "#86efac", "#eab308"],
+          colors: ["#123B66", "#2563EB", "#93C5FD", "#F59E0B"],
         });
       } catch (err) {
         // Safe fallback
@@ -92,6 +83,61 @@ export default function PaymentView({ request, onPaymentSuccess }: PaymentViewPr
       setIsProcessing(false);
       showToast("Payment processing error. Please retry.", "error");
     }
+  };
+
+  const handlePay = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (paymentMethod === "momo") {
+      const normalized = phoneNumber.replace(/[\s-]/g, "");
+      if (!/^(\+233|0)[235]\d{8}$/.test(normalized)) {
+        setPhoneError("Enter a valid Ghanaian MoMo number (e.g. 024 456 7890 or +233 24 456 7890).");
+        showToast("Please enter a valid Ghanaian Mobile Money number.", "error");
+        return;
+      }
+      setPhoneError(null);
+
+      // Try real Paystack server initialization first when configured + authenticated
+      try {
+        const initRes = await fetch("/api/v1/payments/paystack/initialize", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            requestId: request.id,
+            email: currentUser.email,
+            phone: phoneNumber,
+          }),
+        });
+
+        if (initRes.ok) {
+          const data = (await initRes.json()) as { authorizationUrl?: string };
+          if (data.authorizationUrl) {
+            showToast("Redirecting to Paystack Mobile Money checkout...", "info");
+            window.open(data.authorizationUrl, "_blank", "noopener,noreferrer");
+            return;
+          }
+        }
+      } catch {
+        // Fall back to simulated demo prompt if server/Paystack is not configured
+      }
+
+      setUssdPin("");
+      setUssdError(null);
+      setShowUssdModal(true);
+      return;
+    }
+
+    await executePayment();
+  };
+
+  const handleConfirmUssd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!/^\d{4}$/.test(ussdPin.trim())) {
+      setUssdError("Enter any 4-digit simulated PIN (e.g. 1234).");
+      return;
+    }
+    setShowUssdModal(false);
+    await executePayment();
   };
 
   const handleReviewSubmit = (e: React.FormEvent) => {
@@ -348,6 +394,72 @@ export default function PaymentView({ request, onPaymentSuccess }: PaymentViewPr
             Simulated environment for university evaluation &bull; No live bank debits occur.
           </p>
         </form>
+      )}
+
+      {/* Simulated MoMo USSD Prompt Modal */}
+      {showUssdModal && (
+        <div className="fixed inset-0 z-[95] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+          <form
+            onSubmit={handleConfirmUssd}
+            className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-[#E2E8F0] space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-[#F1F5F9] pb-3">
+              <div className="flex items-center gap-2">
+                <Smartphone className="w-5 h-5 text-[#2563EB]" />
+                <h3 className="text-sm font-black text-[#123B66]">
+                  {momoProvider} &bull; Simulated USSD
+                </h3>
+              </div>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-100 text-orange-700">
+                DEMO ONLY
+              </span>
+            </div>
+
+            <div className="p-3.5 bg-[#F5F8FC] rounded-xl border border-[#E2E8F0] text-xs space-y-1">
+              <p className="text-[#64748B]">Authorize payment to <strong className="text-[#172B43]">WasteLink Ghana</strong>:</p>
+              <p className="text-lg font-black text-[#123B66]">GH₵ {amount.toFixed(2)}</p>
+              <p className="text-[11px] font-mono text-[#64748B]">Wallet: {phoneNumber}</p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#172B43] mb-1">
+                Enter Simulated 4-Digit PIN (e.g. 1234)
+              </label>
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={4}
+                value={ussdPin}
+                onChange={(e) => {
+                  setUssdPin(e.target.value.replace(/\D/g, ""));
+                  if (ussdError) setUssdError(null);
+                }}
+                placeholder="••••"
+                autoFocus
+                className="w-full text-center tracking-[0.6em] text-base font-bold px-3 py-2.5 rounded-xl border border-[#E2E8F0] focus:ring-2 focus:ring-[#2563EB] focus:outline-hidden"
+              />
+              {ussdError && (
+                <p className="text-[11px] text-rose-600 mt-1">{ussdError}</p>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowUssdModal(false)}
+                className="flex-1 py-2.5 rounded-xl border border-[#E2E8F0] text-xs font-semibold text-[#64748B] hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="flex-1 py-2.5 rounded-xl bg-[#123B66] text-white text-xs font-bold hover:bg-[#2563EB] transition-colors"
+              >
+                Approve Payment
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {/* Digital Receipt Modal */}
