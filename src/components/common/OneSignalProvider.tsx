@@ -66,10 +66,10 @@ export default function OneSignalProvider() {
         // Prompt for browser push permission once per session when signed in
         if (!window.__oneSignalPrompted && !OneSignal.Notifications?.permission) {
           window.__oneSignalPrompted = true;
-          if (OneSignal.Slidedown?.promptPush) {
-            await OneSignal.Slidedown.promptPush().catch(() => {});
-          } else if (OneSignal.Notifications?.requestPermission) {
+          if (OneSignal.Notifications?.requestPermission) {
             await OneSignal.Notifications.requestPermission().catch(() => {});
+          } else if (OneSignal.Slidedown?.promptPush) {
+            await OneSignal.Slidedown.promptPush().catch(() => {});
           }
         }
       } else {

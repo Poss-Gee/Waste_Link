@@ -43,6 +43,23 @@ export default function Navbar({ currentTab, onTabChange }: NavbarProps) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [pushPermission, setPushPermission] = useState<string>(() =>
+    typeof window !== "undefined" && "Notification" in window ? Notification.permission : "default"
+  );
+
+  const handleEnablePush = async () => {
+    try {
+      if (typeof window !== "undefined" && "Notification" in window) {
+        const perm = await Notification.requestPermission();
+        setPushPermission(perm);
+      }
+      window.OneSignalDeferred?.push(async (OneSignal) => {
+        await OneSignal.Notifications?.requestPermission?.().catch(() => {});
+      });
+    } catch {
+      // Ignore browser permission errors
+    }
+  };
 
   const userNotifications = notifications.filter(
     (n) => n.userId === currentUser.id || n.role === currentRole || n.role === "all"
@@ -216,6 +233,25 @@ export default function Navbar({ currentTab, onTabChange }: NavbarProps) {
                       </button>
                     )}
                   </div>
+
+                  {pushPermission !== "granted" && (
+                    <div className="mx-3 mt-2 p-2.5 rounded-xl bg-[#F5F8FC] border border-[#DBEAFE] flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-[#123B66] font-medium">
+                        {pushPermission === "denied"
+                          ? "Notifications blocked in browser settings."
+                          : "Enable background push alerts on this device."}
+                      </span>
+                      {pushPermission !== "denied" && (
+                        <button
+                          type="button"
+                          onClick={handleEnablePush}
+                          className="px-2.5 py-1 rounded-lg bg-[#2563EB] text-white text-[10px] font-bold hover:bg-[#1D4ED8] shrink-0"
+                        >
+                          Allow
+                        </button>
+                      )}
+                    </div>
+                  )}
 
                   <div className="max-h-80 overflow-y-auto divide-y divide-[#F1F5F9]">
                     {userNotifications.length === 0 ? (
